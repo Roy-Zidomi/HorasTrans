@@ -22,7 +22,8 @@
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:integrasi": "vitest run --project integrasi",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "uji:beban": "tsx scripts/uji-beban.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
