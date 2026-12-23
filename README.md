@@ -2,10 +2,12 @@
 
 Aplikasi web pemesanan tiket bus untuk satu perusahaan otobus: Kualanamu, Medan, Sidikalang, dan Dolok Sanggul, kursi dijual per ruas. Dibangun bertahap dari [docs/PRD.docx](docs/PRD.docx) (salinan Markdown: [docs/PRD.md](docs/PRD.md)).
 
-**Tahap 1 (Fondasi) selesai:** login staf dua langkah, peran dan hak akses di server, panel admin untuk semua data master, jadwal berulang yang menghasilkan perjalanan harian, exclusion constraint kursi per ruas, dan log audit. Penumpang belum bisa memesan; itu Tahap 2.
+**Tahap 1 (Fondasi) dan Tahap 2 (Penjualan web) selesai.** Penumpang bisa mencari jadwal, memilih kursi per ruas, memesan sebagai tamu atau dengan akun, membayar, menerima e-tiket, membuka lagi pesanannya, dan membatalkannya dengan nilai refund yang terlihat lebih dulu. Admin mengelola semua data master lewat panel. Pembayaran dan pengiriman pesan memakai versi tiruan: tidak ada uang yang berpindah dan tidak ada pesan yang sampai ke orang. Layar loket, manifes, pindai QR, dan pengembalian dana ada di Tahap 3.
 
 - Rancangan, skema, dan celah PRD: [docs/RANCANGAN.md](docs/RANCANGAN.md)
 - Keputusan teknis: [docs/KEPUTUSAN.md](docs/KEPUTUSAN.md)
+- Uji beban 500 pengguna dan hasilnya: [docs/UJI-BEBAN.md](docs/UJI-BEBAN.md)
+- Rujukan Midtrans yang dipakai adapter: [docs/rujukan/midtrans.md](docs/rujukan/midtrans.md)
 
 ## Menjalankan di komputer sendiri
 
@@ -13,14 +15,41 @@ Perlu Node.js 24 atau lebih baru dan Docker.
 
 ```bash
 npm install
-npm run siapkan      # membuat .env dengan rahasia acak (tidak ikut git)
+npm run siapkan      # membuat .env dengan rahasia acak, atau melengkapi .env yang sudah ada
 npm run db:up        # PostgreSQL 18 lewat Docker, hanya terbuka di 127.0.0.1:54329
 npm run db:migrate   # membuat tabel, exclusion constraint, dan trigger
 npm run db:seed      # data contoh + satu akun per peran
 npm run dev          # http://localhost:3000
+npm run worker       # di terminal kedua: lepas kunci kursi, cek pembayaran, kirim e-tiket
 ```
 
 `npm run db:seed` menampilkan email dan kata sandi acak tiap akun contoh **satu kali** di terminal. Catat yang Anda perlukan. Untuk mengulang dari awal: `npm run db:seed -- --ulang` (mengosongkan semua tabel lalu mengisi lagi).
+
+Yang sudah menjalankan Tahap 1: cukup `npm install`, `npm run siapkan` (menambah variabel baru tanpa mengubah yang lama), lalu `npm run db:migrate`.
+
+### Mencoba penjualan web
+
+1. Buka `http://localhost:3000`. Pilih kota asal, kota tujuan, dan tanggal, lalu tekan "Cari jadwal". Kualanamu ke Medan baru dijual sehari sebelum berangkat; ruas lain 30 hari.
+2. Pilih jam berangkat, lalu kursi (paling banyak 4), titik naik, dan titik turun.
+3. Lanjut sebagai tamu, atau masuk dulu lewat tautan "Masuk" atau "daftar"; kursi yang dipilih tidak hilang. Akun contohnya `penumpang@horastrans.test`.
+4. Isi nama penumpang, periksa ringkasan (email dan nomor telepon ditampilkan ulang), lalu tekan "Lanjut ke pembayaran". Saat itu kursi dikunci 15 menit.
+5. Pilih metode pembayaran. Di halaman pesanan ada tautan "Buka simulator pembayaran": tekan "Bayar sekarang" di sana. Halaman pesanan berubah sendiri menjadi e-tiket dengan kode QR per penumpang.
+6. E-tiket "dikirim" lewat email dan WhatsApp tiruan. Baca isinya di `http://localhost:3000/tiruan/pesan`.
+
+Hal lain yang bisa dicoba:
+
+| Yang dicoba | Caranya |
+| --- | --- |
+| Cek pesanan sebagai tamu | `/cek-pesanan`, isi kode booking dan email atau nomor telepon |
+| Unduh atau kirim ulang e-tiket | Tombol di halaman pesanan |
+| Batalkan pesanan | Tautan "Batalkan pesanan" di halaman pesanan; nilai refund tampil sebelum disetujui |
+| Dua orang berebut kursi | Buka dua jendela (satu jendela samaran), pilih kursi yang sama, tekan "Lanjut ke pembayaran" di keduanya |
+| Kunci habis | Biarkan pesanan 15 menit tanpa dibayar dengan worker berjalan; kursinya bisa dipesan lagi |
+| Dana terlambat | Setelah batas bayar lewat, tekan "Bayar walau batas waktu lewat" di simulator |
+| Webhook dobel | Tekan "Kirim notifikasi dua kali" di simulator; tiket tetap satu |
+| Pembayaran ditolak | Tekan "Gagalkan pembayaran" di simulator, lalu pilih metode lagi |
+| Email gagal terkirim | Pesan dengan email yang memuat `+gagal`, misalnya `nama+gagal@contoh.com` |
+| WhatsApp gagal, beralih ke SMS | Pesan dengan nomor berakhiran `0000`; berakhiran `00000` menggagalkan SMS juga |
 
 ### Masuk ke panel admin
 
@@ -28,31 +57,47 @@ npm run dev          # http://localhost:3000
 2. Pada login pertama, pindai kode QR dengan aplikasi autentikator (Google Authenticator, Microsoft Authenticator, Authy) dan masukkan 6 angkanya.
 3. Simpan delapan kode pemulihan yang ditampilkan. Kode itu tidak ditampilkan lagi.
 
-Akun loket, kru, dan keuangan bisa masuk dengan cara yang sama, tetapi layar kerjanya baru ada di tahap berikutnya; di Tahap 1 mereka ditolak dari panel admin.
+Akun loket, kru, dan keuangan bisa masuk dengan cara yang sama, tetapi layar kerjanya baru ada di Tahap 3; sekarang mereka ditolak dari panel admin.
 
 ### Worker
 
-Pekerjaan berkala berjalan sebagai proses terpisah:
+Pekerjaan berkala berjalan sebagai proses terpisah. Tanpa worker aplikasi tetap benar (kunci yang habis dianggap kosong, dan e-tiket dikirim begitu pembayaran masuk), tetapi pesanan yang ditinggalkan tidak berubah status dan kiriman yang gagal tidak diulang.
 
 ```bash
-npm run worker               # berjalan terus: memperpanjang perjalanan, membersihkan sisa login
+npm run worker               # berjalan terus
 npm run worker -- --sekali   # menjalankan semua tugas satu kali lalu keluar
 ```
+
+| Tugas | Selang | Kegunaan |
+| --- | --- | --- |
+| lepas-kunci | 30 detik | Melepas kursi pesanan yang batas bayarnya lewat, setelah bertanya sekali lagi ke gateway |
+| cek-pembayaran | 60 detik | Menanyakan status pembayaran yang notifikasinya mungkin tidak sampai, termasuk dana terlambat |
+| kirim-tiket | 20 detik | Mengirim dan mengulang kiriman e-tiket; WhatsApp yang gagal diganti SMS |
+| perpanjang-perjalanan | 1 jam | Menyiapkan perjalanan 90 hari ke depan |
+| bersihkan-login | 30 menit | Membuang sisa tantangan login dan penghitung percobaan |
+
+### Midtrans sandbox (opsional)
+
+Bawaan aplikasi adalah gateway tiruan. Adapter Midtrans hanya mengenal alamat sandbox dan menolak kunci produksi. Adapter ini ditulis dari dokumentasi resmi (lihat [docs/rujukan/midtrans.md](docs/rujukan/midtrans.md)) dan diuji dengan jawaban tiruan, tetapi **belum pernah dijalankan terhadap sandbox sungguhan**.
+
+1. Isi di `.env`: `ADAPTER_PEMBAYARAN=midtrans`, `MIDTRANS_SERVER_KEY` (berawalan `SB-Mid-server-`), dan `MIDTRANS_SIGNATURE_KEY` bila akun Anda memilikinya.
+2. Midtrans harus bisa menjangkau webhook `<alamat publik>/api/webhook/pembayaran/midtrans`. Di komputer sendiri itu berarti memakai tunnel dan mengisi `MIDTRANS_URL_NOTIFIKASI`.
 
 ## Tes
 
 ```bash
-npm run test:unit        # fungsi murni: waktu WIB, rupiah, TOTP, rentang tanggal
+npm run test:unit        # fungsi murni: waktu WIB, rupiah, refund, alamat alur, adapter, struktur kode
 npm run test:integrasi   # layanan + PostgreSQL sungguhan (basis data horastrans_tes)
 npm test                 # keduanya
 npm run test:e2e         # Playwright pada hasil build (basis data horastrans_e2e)
+npm run uji:beban        # 500 pengguna bersamaan lewat HTTP (basis data horastrans_beban)
 npm run typecheck
 npm run lint
 ```
 
-Tes integrasi dan end-to-end memerlukan `npm run db:up`. Keduanya membuat ulang basis datanya sendiri dan tidak menyentuh basis data kerja. Sebelum `test:e2e` pertama kali: `npx playwright install chromium`.
+Tes integrasi, end-to-end, dan uji beban memerlukan `npm run db:up`. Semuanya membuat ulang basis datanya sendiri dan tidak menyentuh basis data kerja. Sebelum `test:e2e` pertama kali: `npx playwright install chromium`. `test:e2e` dan `uji:beban` sama-sama menjalankan `next build`, jadi hentikan dulu `npm run start` yang sedang berjalan.
 
-Nama tes memuat ID kebutuhan PRD (misalnya `P-03`, `O-02`, `O-08`).
+Nama tes memuat ID kebutuhan PRD (misalnya `P-03`, `O-02`, `O-08`) atau nomor aturan (`Aturan 1` sampai `Aturan 12`).
 
 ## Perintah lain
 
@@ -64,12 +109,15 @@ Nama tes memuat ID kebutuhan PRD (misalnya `P-03`, `O-02`, `O-08`).
 
 ## Variabel lingkungan
 
-Lihat [.env.example](.env.example). Yang wajib: `DATABASE_URL`, `AUTH_SECRET`, `KUNCI_ENKRIPSI`. Jangan menaruh kunci asli di repo.
+Lihat [.env.example](.env.example). Yang wajib: `DATABASE_URL`, `AUTH_SECRET`, `KUNCI_ENKRIPSI`, `URL_APLIKASI`. Jangan menaruh kunci asli di repo.
 
-`KUNCI_ENKRIPSI` mengenkripsi rahasia verifikasi dua langkah di basis data. Bila kunci ini diganti, semua staf harus mendaftar ulang verifikasi dua langkah (admin bisa mengatur ulang lewat menu Akun staf).
+- `KUNCI_ENKRIPSI` mengenkripsi rahasia verifikasi dua langkah di basis data. Bila kunci ini diganti, semua staf harus mendaftar ulang verifikasi dua langkah (admin bisa mengatur ulang lewat menu Akun staf).
+- `AUTH_SECRET` juga menandatangani cookie akses pesanan tamu dan tautan tiket. Bila diganti, tautan tiket di pesan lama tidak berlaku; tamu tetap bisa membuka pesanannya lewat halaman cek pesanan.
+- `URL_APLIKASI` dipakai untuk tautan tiket di pesan dan alamat webhook gateway tiruan.
 
 ## Yang sengaja belum ada
 
-- Pembayaran, e-tiket, email, WhatsApp, dan SMS (Tahap 2). Tidak ada pesan yang dikirim ke siapa pun dan tidak ada pembayaran nyata.
-- Layar loket, manifes, pindai QR, refund, rekonsiliasi (Tahap 3).
+- Pembayaran nyata dan pesan sungguhan. Pengirim email, WhatsApp, dan SMS yang sebenarnya menunggu pilihan penyedia.
+- Layar loket, manifes, pindai QR, pengembalian dana oleh keuangan, rekonsiliasi (Tahap 3).
+- Pengingat keberangkatan (P-10) dan atur ulang kata sandi penumpang.
 - Semua yang ada di kolom "Ditunda" pada PRD.
