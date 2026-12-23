@@ -2,7 +2,7 @@
 
 Keputusan teknis kecil yang diambil tanpa bertanya, beserta alasannya. Keputusan yang menyentuh aturan bisnis ada di [RANCANGAN.md](RANCANGAN.md) bagian 4 dan menunggu konfirmasi.
 
-Tanggal semua butir: 23 Desember 2026 (Tahap 1), kecuali disebut lain.
+Tanggal semua butir: 23 Desember 2026. K-01 sampai K-97 dari Tahap 1; K-100 ke atas dari Tahap 2 (penjualan web).
 
 ## Tumpukan teknologi
 
@@ -115,7 +115,7 @@ Arah desain ditetapkan dengan skill unslop sebelum komponen pertama ditulis.
 
 | No | Keputusan | Alasan |
 | --- | --- | --- |
-| K-90 | Tes integrasi memakai PostgreSQL sungguhan pada basis data `horastrans_tes` yang dibuat ulang dari migrasi setiap kali jalan | Exclusion constraint dan trigger hanya bisa dibuktikan oleh PostgreSQL. Penyiapan menolak nama basis data yang tidak berakhiran `_tes` atau `_e2e`. |
+| K-90 | Tes integrasi memakai PostgreSQL sungguhan pada basis data `horastrans_tes` yang dibuat ulang dari migrasi setiap kali jalan | Exclusion constraint dan trigger hanya bisa dibuktikan oleh PostgreSQL. Penyiapan menolak nama basis data yang tidak berakhiran `_tes`, `_e2e`, atau `_beban`. |
 | K-91 | Tes end-to-end memakai hasil `next build` dan basis data `horastrans_e2e` | Yang diuji sama dengan yang akan dirilis, termasuk kerangka statis Cache Components. |
 | K-92 | Tes e2e masuk lewat antarmuka dengan kode TOTP sungguhan, sekali per peran | Verifikasi dua langkah ikut teruji di setiap kali jalan. |
 | K-93 | "Memanggil endpoint langsung" diuji dengan merekam permintaan server action milik admin lalu mengirim ulang dengan cookie peran lain | Itulah yang akan dilakukan penyerang yang mengetahui alamat dan isi permintaan. |
@@ -123,3 +123,76 @@ Arah desain ditetapkan dengan skill unslop sebelum komponen pertama ditulis.
 | K-95 | Di tes e2e, pencari berbasis label dan teks disaring ke elemen yang tampak (`isian`, `tampak` di `tests/e2e/bantuan.ts`) | Halaman yang baru ditinggalkan tetap ada di DOM dalam keadaan tersembunyi, jadi "Nomor polisi" bisa cocok dengan kotak "Cari nomor polisi" di halaman sebelumnya. Pencari berbasis peran sudah mengabaikan elemen tersembunyi. |
 | K-96 | Tes struktur membaca kode sumber: tiap halaman panel punya penjaga izin, tiap server action lewat `jalankanAksi`, tiap fungsi layanan yang menerima aktor diawali `wajibIzin`, dan tidak ada halaman yang menyentuh basis data | Halaman atau layanan baru yang lupa dijaga langsung menggagalkan tes, sebelum ada yang sempat memakainya. |
 | K-97 | Aksesibilitas diperiksa axe-core (aturan WCAG 2.0 sampai 2.2 tingkat A dan AA) pada setiap halaman, form ubah, dan dialog | Menangkap kontras, label, peran ARIA, dan struktur. Tidak menggantikan uji manual dengan pembaca layar, yang belum dilakukan. |
+
+## Penjualan web: alur dan alamat halaman (Tahap 2)
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-100 | Pesanan dan kunci kursi 15 menit dibuat saat penumpang menekan "Lanjut ke pembayaran" di ringkasan, bukan saat kursi diklik di denah | Kursi tidak tertahan oleh orang yang baru melihat-lihat, dan batas pesanan belum dibayar bisa dihitung per pesanan. Akibatnya: dua orang bisa sama-sama memilih kursi yang sama di denah; yang kalah diberi tahu saat menekan tombol itu dan diminta memilih ulang, dengan isian yang sudah diketik tetap ada. |
+| K-101 | Ruas, kursi, serta titik naik dan turun dibawa di alamat halaman (`/pesan/<id>?naik=&turun=&kursi=&tn=&tt=`); nama penumpang dan kontak tamu yang sedang diketik disimpan di `sessionStorage` peramban | P-04: pilihan kursi tidak hilang saat masuk akun, mendaftar, atau memuat ulang. Data pribadi tidak pernah masuk alamat halaman. Isi alamat tidak dipercaya: semuanya divalidasi ulang di server. |
+| K-102 | Metode pembayaran dipilih di halaman pesanan (`/pesanan/<kode>`), setelah kursi terkunci; halaman yang sama berubah menjadi e-tiket | Ganti metode tidak mengulang pesanan, dan "halaman sukses" tidak bergantung pada pengalihan dari gateway. Halaman itu bertanya ke server tiap beberapa detik; server yang bertanya ke gateway (Aturan 3). |
+| K-103 | Semua form yang ditangani JavaScript, termasuk form panel dari Tahap 1, diberi `method="post"` | Bila form terkirim sebelum halaman selesai hidup, peramban mengirimnya secara bawaan. Dengan GET, kata sandi atau kontak akan masuk ke alamat halaman dan riwayat peramban. Dengan POST, Next.js hanya menampilkan halaman itu lagi. |
+| K-104 | Setelah pesanan dibuat atau dibuka, pengalihan ke halaman pesanan dilakukan server dan menggantikan halaman form di riwayat | Tombol kembali tidak membuka form yang sudah terkirim. Kode di peramban yang menangkap galat di sekitar server action memanggil `unstable_rethrow` supaya pengalihan tidak tertelan. |
+| K-105 | Akun staf diperlakukan sebagai tamu di alur penjualan web | Staf menjual lewat layar loket (Tahap 3). Pesanan web atas nama akun staf akan mengaburkan laporan per kanal. |
+| K-106 | Login Google hanya muncul bila `AUTH_GOOGLE_ID` dan `AUTH_GOOGLE_SECRET` diisi | Aplikasi tetap berjalan tanpa akun pihak ketiga. Login Google belum pernah dicoba dengan kredensial sungguhan. |
+| K-107 | Halaman tidak ditemukan dan halaman gagal di alur penumpang tetap memakai kepala halaman, dengan jalan keluar ke pencarian dan cek pesanan | Penumpang yang membuka tautan lama tidak tersesat di halaman kosong. |
+
+## Penjualan web: kursi, kunci, dan harga
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-110 | Urutan kerja satu transaksi pembuatan pesanan: kunci advisory per pemesan (email, telepon, perangkat, akun), periksa kunci idempoten, pemeriksaan awal kursi tanpa antre, kunci advisory per perjalanan, validasi dan harga, batas pesanan belum dibayar, lepas kunci yang habis (Aturan 2), periksa bentrok, simpan | Kursi yang jelas terisi ditolak tanpa menunggu giliran. Yang benar-benar berebut diurutkan per perjalanan, jadi "yang pertama tersimpan menang" tanpa kebuntuan. Exclusion constraint tetap penjaga terakhir; pelanggaran `23P01` dan kebuntuan `40P01` diterjemahkan menjadi "kursi baru saja diambil orang lain". |
+| K-111 | Kunci yang sudah habis dianggap kosong di denah, di pemeriksaan awal, dan di hitungan "tiket aktif" panel admin, walaupun worker belum melepasnya | Aturan 2. Penumpang dan admin tidak menunggu worker, dan aplikasi tetap benar bila worker mati. |
+| K-112 | Sisa kursi dan denah dihitung untuk ruas yang dicari: kursi terisi bila ada tiket terjual, atau terkunci dan belum habis, pada ruas mana pun yang bersinggungan | Kursi yang terjual Medan ke Sidikalang tetap bisa dibeli Sidikalang ke Dolok Sanggul. |
+| K-113 | Batas pesanan belum dibayar dihitung terpisah per email, per nomor telepon, per akun, dan per perangkat; bawaan 2, bisa diubah admin (1 sampai 20) di Aturan layanan. Perangkat dikenali dari cookie acak `ht_perangkat`; yang disimpan hanya hash-nya | PRD "Risiko": kursi dikunci massal tanpa dibayar. Angka bawaan 2 adalah usulan; lihat RANCANGAN.md bagian 4. |
+| K-114 | Form mengirim kunci idempoten (UUID); permintaan yang terulang mengembalikan pesanan yang sama | Tombol yang tertekan dua kali atau permintaan yang diulang jaringan tidak membuat dua pesanan. |
+| K-115 | Total yang dilihat penumpang di ringkasan ikut dikirim dan dibandingkan dengan hitungan server; bila berbeda, pesanan ditolak dengan kode `HARGA_BERUBAH` dan halaman memuat harga baru | Aturan 6: harga dihitung server. Penumpang tidak pernah membayar angka yang berbeda dari yang dilihatnya. Harga per kursi disalin ke tiket dan pesanan. |
+| K-116 | Kode booking 7 karakter dari 31 huruf dan angka tanpa I, L, O, 0, 1 | Mudah dibacakan lewat telepon dan diketik di ponsel. Sekitar 27 miliar kemungkinan; percobaan menebak dibatasi (K-134). |
+
+## Penjualan web: pembayaran
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-120 | `prosesKabar` di layanan pembayaran adalah satu-satunya tempat tiket menjadi terjual. Pemanggilnya hanya webhook yang tanda tangannya sudah diverifikasi adapter dan cek status ke gateway | Aturan 3. Dijaga tiga lapis: tes struktur (tidak ada halaman yang bisa memanggilnya), trigger `tiket_terbit_setelah_lunas` (basis data menolak tiket terjual tanpa pembayaran lunas), dan tes e2e (memuat ulang halaman tidak menerbitkan tiket). |
+| K-121 | Jawaban webhook: 200 diterima (termasuk notifikasi kembar), 401 tanda tangan salah, 404 gateway tidak dikenal atau belum dikonfigurasi, 413 isi terlalu besar, 503 gagal diproses | Gateway mengirim ulang pada 503, tidak pada 200. Notifikasi palsu dicatat tanpa isi mentahnya. |
+| K-122 | Webhook idempoten karena status pembayaran hanya berubah dari keadaan yang diharapkan, di dalam transaksi yang memegang kunci perjalanan dan baris pesanan; tiap notifikasi juga dicatat dengan sidik SHA-256 isinya | Aturan 4. Notifikasi yang sama, bersamaan atau berurutan, hanya sekali menghasilkan pembayaran lunas, satu peristiwa terbit, dan satu pasang kiriman e-tiket. |
+| K-123 | Dana masuk setelah kunci habis: kursi yang sama dikunci ulang di transaksi itu juga. Berhasil berarti tiket terbit; gagal berarti refund 100% beralasan `dana_terlambat`. Pembayaran kedua untuk pesanan yang sudah lunas menjadi refund 100% beralasan `bayar_ganda` | Aturan 5. Refund baru dicatat; pengembalian dananya dikerjakan keuangan di Tahap 3 (O-07). |
+| K-124 | Worker menanyakan status pembayaran yang masih menunggu tiap 60 detik. Sebelum melepas kunci pesanan yang pembayarannya sedang berjalan, gateway ditanya sekali lagi; bila gateway tidak menjawab, pelepasan ditunda paling lama 5 menit. Percobaan bayar yang sudah ditutup tetap dipantau 90 menit | PRD "Risiko": konfirmasi terlambat. Webhook yang hilang tidak membuat penumpang kehilangan tiket. |
+| K-125 | Empat antarmuka adapter: pembayaran, email, WhatsApp, SMS. Bawaan semuanya tiruan. Adapter Midtrans dipilih lewat `ADAPTER_PEMBAYARAN=midtrans`, hanya mengenal alamat sandbox, dan menolak server key yang tidak berawalan `SB-Mid-server-` | Aplikasi berjalan tanpa akun pihak ketiga, dan kunci produksi tidak bisa terpakai tanpa sengaja. Nama field diambil dari dokumentasi resmi; ringkasannya di `docs/rujukan/midtrans.md`. Adapter ini belum pernah dijalankan terhadap sandbox sungguhan. |
+| K-126 | Gateway tiruan menyimpan transaksinya di tabel `gateway_tiruan`, punya simulator di `/tiruan/bayar/<referensi>`, dan mengirim webhook bertanda tangan HMAC ke aplikasi | Seluruh jalur pembayaran, termasuk verifikasi tanda tangan, teruji tanpa gateway sungguhan. Simulator hanya ada selama gateway tiruan aktif; siapa pun yang tahu referensinya bisa "membayar", jadi gateway tiruan tidak boleh dipakai saat rilis. |
+| K-127 | Biaya layanan disimpan di pesanan tetapi nilainya 0 | PRD menyebut biaya layanan hanya di aturan refund dan tidak memberi angkanya. Lihat RANCANGAN.md bagian 4. |
+
+## Penjualan web: e-tiket, akses pesanan, dan pembatalan
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-130 | Kiriman email dan WhatsApp masuk antrean `pengiriman` di transaksi penerbitan tiket, dikirim segera setelah jawaban terkirim, dan diulang worker tiap 20 detik dengan jeda 20 detik, 1 menit, 5 menit, 15 menit. Email dicoba 5 kali, WhatsApp 2 kali, SMS 3 kali | Aturan 8 dan P-07 (paling lama 2 menit). WhatsApp cepat menyerah supaya SMS berisi tautan tiket segera menyusul. Proses yang terputus tidak menghilangkan kiriman. |
+| K-131 | Halaman pesanan selalu menampilkan tiket dan status tiap kiriman, walaupun semua kiriman gagal; PDF dibuat di server saat diminta | P-07. Tiket tidak bergantung pada email atau WhatsApp. |
+| K-132 | Isi QR adalah `token_qr`: 128 bit acak per tiket, tanpa kode booking dan tanpa data pribadi | Aturan 10. QR hanya ditampilkan untuk tiket terjual pada pesanan terbit. |
+| K-133 | Tautan tiket di pesan berbentuk `/t/<kode>-<tanda>`, bertanda tangan HMAC | Tautan dari WhatsApp atau SMS langsung membuka pesanan tanpa mengetik kode, dan tidak bisa dikarang dari kode booking saja. |
+| K-134 | Tamu membuka pesanan dengan kode booking ditambah email atau nomor telepon; buktinya disimpan 24 jam di cookie bertanda tangan `ht_akses`. Percobaan dibatasi 5 per kode booking dan 10 per alamat IP dalam 15 menit; jawaban untuk kode yang tidak ada dan kontak yang salah dibuat sama | Aturan 9. Kode booking saja tidak cukup untuk melihat nama dan kontak orang. Angka 24 jam adalah usulan. |
+| K-135 | Pengirim tiruan bisa digagalkan dengan sengaja: email memuat `+gagal`, nomor berakhiran `0000` (WhatsApp gagal), berakhiran `00000` (WhatsApp dan SMS gagal). Pesan yang "terkirim" bisa dibaca di `/tiruan/pesan` | Jalur gagal dan jalur cadangan SMS bisa dicoba tanpa penyedia sungguhan. Di build produksi, kotak keluar itu hanya untuk admin. |
+| K-136 | Pembatalan hanya untuk seluruh pesanan. Refund dihitung per tiket lalu dibulatkan ke bawah; nilai yang dilihat penumpang ikut dikirim, dan pembatalan ditolak (`REFUND_BERUBAH`) bila hitungan server sudah berbeda. Refund 0 menghasilkan status dibatalkan tanpa baris refund | P-09: nilai refund terlihat sebelum disetujui, dan yang disetujui adalah angka itu. Pembatalan sebagian kursi tidak ada di PRD. |
+| K-137 | Tingkat refund: lebih dari 48 jam 90%; dari tepat 24 jam sampai tepat 48 jam 75%; kurang dari 24 jam 0%. Dihitung dari jam berangkat di kota naik | Tepat 48 jam bukan "lebih dari 48 jam", dan tepat 24 jam masih "24 sampai 48 jam". Tes memeriksa tiap batas sampai satu milidetik. |
+| K-138 | Salah email atau nomor diperbaiki lewat layanan pelanggan, bukan oleh tamu sendiri | Mengikuti PRD. Halaman e-tiket menyebut jalannya, tetapi PRD belum punya kontak layanan pelanggan untuk ditampilkan. |
+
+## Worker (Tahap 2)
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-150 | Lima pekerjaan berkala dalam satu proses worker: lepas kunci (30 detik), cek pembayaran (60 detik), kirim e-tiket (20 detik), perpanjang perjalanan (1 jam), bersihkan catatan login (30 menit). Pekerjaan yang belum selesai tidak dijalankan dobel, dan putaran tanpa hasil tidak dicatat | Selang pendek supaya kursi cepat kembali dan tiket cepat sampai, tanpa memenuhi log. `npm run worker -- --sekali` menjalankan semuanya satu kali untuk pemeriksaan. |
+| K-151 | Semua pekerjaan worker aman dijalankan beberapa proses sekaligus dan aman diulang | Baris diambil dengan `FOR UPDATE SKIP LOCKED` atau di bawah kunci perjalanan, jadi worker ganda atau worker yang mati di tengah jalan tidak membuat kiriman atau refund ganda. |
+
+## Tes (Tahap 2)
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-160 | Proyek Playwright `penjualan` berjalan lebih dulu dan tidak bergantung pada sesi staf; proyek `panel` berjalan sesudahnya | Tes penjualan memakai data contoh yang belum diubah tes panel (jadwal tambahan, tarif yang diganti). |
+| K-161 | Tes e2e menunggu halaman hidup sebelum mengisi form, dan memeriksa axe serta lebar 360 px di tiap layar alur | Tes bergerak lebih cepat daripada orang; isian yang diketik sebelum hidrasi tertimpa keadaan awal komponen. |
+| K-162 | Uji beban dua lapis. `tests/integrasi/beban.test.ts` memanggil layanan langsung (ikut `npm test`). `scripts/uji-beban.ts` menyerbu aplikasi hasil build lewat HTTP dengan server action yang sama dengan peramban, pada basis data `horastrans_beban` | Lapis pertama cepat dan menjaga regresi tiap hari; lapis kedua membuktikan seluruh tumpukan. Rincian dan hasil di [UJI-BEBAN.md](UJI-BEBAN.md). |
+| K-163 | Sebelum menyerbu, skrip uji beban membuktikan pemeriksanya sendiri: di dalam transaksi yang dibatalkan, constraint dilepas, kursi ganda buatan dimasukkan, dan kedua pemeriksa harus menemukannya | "Nol kursi ganda" tidak berarti apa-apa bila pemeriksanya tidak bisa melihat kursi ganda. |
+| K-164 | Skrip uji beban bisa menjalankan beberapa proses aplikasi pada satu basis data (`--server 2`) | Penjaga kursi ada di PostgreSQL, bukan di memori satu proses; ini membuktikannya. |
+| K-165 | Target kecepatan PRD diuji di Playwright dengan jaringan 4G lambat tiruan (latensi 150 ms, unduh 1,6 Mbps, unggah 750 kbps) lewat protokol DevTools | Ukuran yang bisa diulang di mesin mana pun. Belum diukur di jaringan seluler sungguhan dan belum dengan server di luar mesin pengembang. |
+| K-166 | Tes struktur diperluas: tiap server action pesanan lewat `jalankanAksiPemesan`, tiap layanan yang menerima kode booking diawali `wajibAksesPesanan`, dan hanya layanan pembayaran yang menulis status terjual | Aturan 3, 9, dan 11 tetap terjaga saat halaman atau layanan baru ditambahkan. |
+| K-167 | Harapan judul beranda di `tests/e2e/tampilan.spec.ts` (tes Tahap 1) diubah menjadi "Pesan tiket bus Horas Trans" | Beranda sementara Tahap 1 diganti form pencarian. Ini satu-satunya harapan tes lama yang diubah; tidak ada tes yang dihapus atau dilonggarkan. Dua data uji lama juga dilengkapi kolom baru `maksPesananBelumBayar`. |
+| K-168 | Tes e2e "kota yang dipakai rute dinonaktifkan" mengosongkan data penjualan lebih dulu (`kosongkanPenjualan` di `tests/e2e/bantuan.ts`) | Tes penjualan berjalan lebih dulu pada basis data yang sama dan meninggalkan tiket aktif di Sidikalang, dan kota bertiket aktif memang ditolak. Harapan tes tidak diubah; yang ditambah hanya prasyaratnya, supaya hasilnya sama saat dijalankan sendiri maupun bersama. Jalur "ditolak karena bertiket aktif" diuji di `tests/integrasi/panel-admin.test.ts`. |
