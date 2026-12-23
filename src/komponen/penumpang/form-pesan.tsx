@@ -3,7 +3,7 @@
 import { ArrowLeft, Mail, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { unstable_rethrow, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { aksiBuatPesanan } from "@/app/(penumpang)/aksi";
 import { Isian, KotakCentang } from "@/komponen/ui/isian";
 import { Catatan } from "@/komponen/ui/status";
@@ -84,15 +84,25 @@ function Form(p: PropsFormPesan & { kunciDraf: string }) {
   const refJudul = useRef<HTMLHeadingElement>(null);
   const refForm = useRef<HTMLFormElement>(null);
   const pertama = useRef(true);
+  const perluFokusSalah = useRef(false);
 
   // Saat berpindah langkah, fokus pindah ke judulnya supaya pembaca layar dan papan ketik ikut.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pertama.current) {
       pertama.current = false;
       return;
     }
     refJudul.current?.focus();
   }, [langkah]);
+
+  // Setelah galat tampil, fokus pindah ke isian pertama yang salah. Dijalankan di dalam render
+  // yang menampilkan galatnya (bukan dengan menunggu satu bingkai, yang bisa datang lebih dulu),
+  // dan sesudah efek judul di atas supaya isian yang salah yang akhirnya memegang fokus.
+  useLayoutEffect(() => {
+    if (!perluFokusSalah.current) return;
+    perluFokusSalah.current = false;
+    refForm.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [galat, langkah]);
 
   const total = p.harga * p.kursi.length;
   const namaPemesan = p.profil?.nama ?? draf.nama;
@@ -112,7 +122,7 @@ function Form(p: PropsFormPesan & { kunciDraf: string }) {
   }
 
   function fokusSalah() {
-    requestAnimationFrame(() => refForm.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+    perluFokusSalah.current = true;
   }
 
   function keLangkahPeriksa() {

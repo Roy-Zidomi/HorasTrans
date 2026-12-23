@@ -9,7 +9,7 @@ import { Catatan } from "./status";
 /**
  * Mengirim data ke server action dan menampung jawabannya.
  * `galat` berisi pesan per isian; `pesan` berisi pesan umum.
- * Setelah galat datang, fokus pindah ke isian pertama yang salah.
+ * Setelah galat tampil, fokus pindah ke isian pertama yang salah.
  */
 export function useKirim<M, D>(
   aksi: (masukan: M) => Promise<HasilAksi<D>>,
@@ -19,7 +19,19 @@ export function useKirim<M, D>(
   const [galat, setGalat] = useState<GalatKolom>({});
   const [pesan, setPesan] = useState<string | null>(null);
   const refForm = useRef<HTMLFormElement>(null);
+  const perluFokus = useRef(false);
   const onBerhasil = opsi.onBerhasil;
+
+  // Fokus dipindahkan di dalam render yang menampilkan galatnya, bukan dengan menunggu satu
+  // bingkai: bingkai bisa datang sebelum React selesai merender, dan saat itu belum ada isian
+  // yang ditandai salah.
+  useLayoutEffect(() => {
+    if (!perluFokus.current) return;
+    perluFokus.current = false;
+    const salah = refForm.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (salah) salah.focus();
+    else refForm.current?.querySelector<HTMLElement>('[role="alert"]')?.scrollIntoView({ block: "nearest" });
+  }, [galat, pesan]);
 
   const kirim = useCallback(
     (masukan: M) => {
@@ -38,14 +50,9 @@ export function useKirim<M, D>(
           onBerhasil?.(hasil.data, hasil.pesan);
           return;
         }
+        perluFokus.current = true;
         setGalat(hasil.kolom ?? {});
         setPesan(hasil.pesan);
-        // Tunggu render, lalu arahkan fokus ke isian pertama yang ditandai salah.
-        requestAnimationFrame(() => {
-          const salah = refForm.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-          if (salah) salah.focus();
-          else refForm.current?.querySelector<HTMLElement>('[role="alert"]')?.scrollIntoView({ block: "nearest" });
-        });
       });
     },
     [aksi, onBerhasil],
