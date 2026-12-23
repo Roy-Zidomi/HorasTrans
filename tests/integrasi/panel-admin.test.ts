@@ -2,14 +2,14 @@
  * PRD "Panel admin": batas ubah dan hapus untuk tiap data master (O-01, O-02).
  * Data yang sudah dipakai tidak dihapus permanen, tetapi dinonaktifkan.
  */
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db, KODE_PG, sebagaiGalatPg } from "@/db/klien";
-import { bus, denahKursi, kelas, kota, kursi, logAudit, rute, tarif, titikNaik } from "@/db/skema";
+import { bus, denahKursi, kelas, kota, kursi, logAudit, rute, tarif, tiket, titikNaik } from "@/db/skema";
 import { GalatAturan, GalatValidasi } from "@/lib/galat";
 import type { Aktor } from "@/server/izin";
 import { aktifkanBus, ambilDenah, daftarBus, hapusBus, hapusDenah, hapusKelas, rencanaHapusBus, simpanBus, simpanDenah, simpanKelas } from "@/server/layanan/armada";
-import { aktifkanKota, buatKota, daftarKota, hapusKota, hapusTitikNaik, rencanaHapusKota, simpanTitikNaik, ubahKota } from "@/server/layanan/kota";
+import { aktifkanKota, buatKota, daftarKota, hapusKota, hapusTitikNaik, rencanaHapusKota, rencanaHapusTitikNaik, simpanTitikNaik, ubahKota } from "@/server/layanan/kota";
 import { hapusRute, rencanaHapusRute, simpanRute } from "@/server/layanan/rute";
 import { buatTarif, daftarTarif, hapusTarif, rencanaHapusTarif, tarifBerlaku, ubahTarif } from "@/server/layanan/tarif";
 import { buatAktor, buatDataDasar, buatPerjalanan, buatTarifDasar, galatDari, hari, isiTiket, kosongkan, type DataDasar } from "./bantuan";
@@ -126,6 +126,53 @@ describe("Panel admin: kota dan titik naik", () => {
     await simpanTitikNaik(admin, { kotaId: dasar.kotaId.Medan, nama: "Loket Amplas", alamat: "Terminal Amplas" });
     await hapusTitikNaik(admin, titik!.id);
     expect(await db.$count(titikNaik, eq(titikNaik.kotaId, dasar.kotaId.Medan))).toBe(1);
+  });
+
+  it("O-02 dan Aturan 12: titik naik yang sudah tercatat di pesanan dinonaktifkan, tidak dihapus permanen", async () => {
+    const [titik] = await db.select().from(titikNaik).where(eq(titikNaik.kotaId, dasar.kotaId.Medan));
+    const { perjalananId } = await buatPerjalanan(dasar, { tanggal: hari(5) });
+    await isiTiket(perjalananId, "5A", "Medan", "Sidikalang");
+
+    // Selama masih satu-satunya titik aktif di kota itu, titik tidak bisa dilepas.
+    const sendirian = await rencanaHapusTitikNaik(admin, titik!.id);
+    expect(sendirian).toMatchObject({ cara: "tolak", judul: expect.stringContaining("belum bisa dinonaktifkan") });
+
+    await simpanTitikNaik(admin, { kotaId: dasar.kotaId.Medan, nama: "Loket Amplas", alamat: "Terminal Amplas" });
+    const rencana = await rencanaHapusTitikNaik(admin, titik!.id);
+    expect(rencana.cara).toBe("nonaktifkan");
+    expect(rencana.penjelasan).toContain("tercatat di 1 pesanan");
+    expect(rencana.dampak).toContain("1 pesanan untuk perjalanan mendatang");
+
+    const hasil = await hapusTitikNaik(admin, titik!.id);
+
+    expect(hasil.cara).toBe("nonaktifkan");
+    const [sesudah] = await db.select().from(titikNaik).where(eq(titikNaik.id, titik!.id));
+    expect(sesudah).toMatchObject({ nama: titik!.nama, aktif: false });
+    expect(await auditTerakhir()).toMatchObject({ aksi: "nonaktifkan", entitas: "titik_naik", entitasId: String(titik!.id) });
+
+    // Titik nonaktif yang tercatat di pesanan tidak bisa dihapus sama sekali.
+    expect((await rencanaHapusTitikNaik(admin, titik!.id)).cara).toBe("tolak");
+    expect(await galatDari(() => hapusTitikNaik(admin, titik!.id))).toBeInstanceOf(GalatAturan);
+    expect(await db.$count(titikNaik, eq(titikNaik.id, titik!.id))).toBe(1);
+  });
+
+  it("O-02: titik naik yang belum pernah dipakai pesanan tetap dihapus permanen", async () => {
+    const { id } = await simpanTitikNaik(admin, { kotaId: dasar.kotaId.Medan, nama: "Loket Amplas", alamat: "Terminal Amplas" });
+
+    expect((await rencanaHapusTitikNaik(admin, id)).cara).toBe("hapus");
+    expect((await hapusTitikNaik(admin, id)).cara).toBe("hapus");
+    expect(await db.$count(titikNaik, eq(titikNaik.id, id))).toBe(0);
+  });
+
+  it("O-02 dan Aturan 2: kunci kursi yang sudah habis tidak dihitung sebagai tiket aktif", async () => {
+    const { perjalananId } = await buatPerjalanan(dasar, { tanggal: hari(5) });
+    const tiketId = await isiTiket(perjalananId, "5A", "Medan", "Sidikalang", "terkunci");
+    expect((await rencanaHapusKota(admin, dasar.kotaId.Sidikalang)).cara).toBe("tolak");
+
+    // Kuncinya habis, tetapi worker belum sempat melepasnya.
+    await db.update(tiket).set({ kunciKedaluwarsaPada: sql`now() - interval '1 minute'` }).where(eq(tiket.id, tiketId));
+
+    expect((await rencanaHapusKota(admin, dasar.kotaId.Sidikalang)).cara).toBe("nonaktifkan");
   });
 
   it("O-02: memindahkan titik naik dicatat di log audit dengan alamat lama dan baru", async () => {

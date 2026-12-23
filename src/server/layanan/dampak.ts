@@ -2,7 +2,8 @@
  * Menghitung tiket yang terkena sebuah perubahan (PRD "Panel admin": sebelum menyimpan
  * perubahan yang berdampak ke penumpang, admin melihat jumlah tiket yang terkena).
  *
- * "Tiket aktif" = kursi terkunci atau terjual pada perjalanan terjadwal yang belum tiba.
+ * "Tiket aktif" = kursi terjual, atau terkunci dan kuncinya belum habis, pada perjalanan terjadwal
+ * yang belum tiba. Kunci yang sudah habis tidak dihitung walaupun worker belum melepasnya.
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { DbAtauTx } from "@/db/klien";
@@ -10,7 +11,7 @@ import type { DbAtauTx } from "@/db/klien";
 const TIKET_AKTIF = sql`
   FROM tiket t
   JOIN perjalanan p ON p.id = t.perjalanan_id
-  WHERE t.status IN ('terkunci', 'terjual')
+  WHERE (t.status = 'terjual' OR (t.status = 'terkunci' AND t.kunci_kedaluwarsa_pada > now()))
     AND p.status = 'terjadwal'
     AND p.tiba_pada > now()
 `;

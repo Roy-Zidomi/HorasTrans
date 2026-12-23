@@ -385,46 +385,107 @@ export async function simpanTitikNaik(aktor: AktorMungkin, masukan: unknown): Pr
   }
 }
 
-export async function rencanaHapusTitikNaik(aktor: AktorMungkin, id: number): Promise<RencanaHapus> {
-  wajibIzin(aktor, "master:ubah");
-  const [baris] = await db
+type PemakaianTitik = { pesanan: number; mendatang: number };
+
+/**
+ * Pesanan yang mencatat titik ini sebagai tempat naik atau turun. `mendatang` hanya yang masih
+ * berlaku (menunggu pembayaran atau sudah terbit) pada perjalanan yang belum tiba.
+ */
+async function pemakaianTitik(tx: Tx, id: number): Promise<PemakaianTitik> {
+  const hasil = await tx.execute<{ pesanan: number; mendatang: number }>(sql`
+    SELECT
+      count(*)::int AS pesanan,
+      (count(*) FILTER (WHERE p.status IN ('menunggu_bayar', 'terbit') AND j.status = 'terjadwal' AND j.tiba_pada > now()))::int AS mendatang
+    FROM pesanan p
+    JOIN perjalanan j ON j.id = p.perjalanan_id
+    WHERE p.titik_naik_id = ${id} OR p.titik_turun_id = ${id}
+  `);
+  return { pesanan: hasil[0]?.pesanan ?? 0, mendatang: hasil[0]?.mendatang ?? 0 };
+}
+
+/** ATURAN 12: titik naik yang sudah tercatat di pesanan dinonaktifkan, tidak dihapus permanen. */
+function rencanaTitik(t: TitikNaik, namaKota: string, pakai: PemakaianTitik): RencanaHapus {
+  if (pakai.pesanan === 0) {
+    return {
+      cara: "hapus",
+      judul: `Hapus titik naik ${t.nama}?`,
+      penjelasan: `Titik naik di ${namaKota} ini akan dihapus permanen. Belum ada pesanan yang memakainya.`,
+    };
+  }
+  if (!t.aktif) {
+    return {
+      cara: "tolak",
+      judul: `${t.nama} sudah tidak dipakai`,
+      penjelasan: `Titik ini tercatat di ${pakai.pesanan} pesanan, jadi tidak bisa dihapus permanen. Riwayat pesanan tetap utuh.`,
+    };
+  }
+  return {
+    cara: "nonaktifkan",
+    judul: `Nonaktifkan titik naik ${t.nama}?`,
+    penjelasan: `Titik ini tercatat di ${pakai.pesanan} pesanan, jadi tidak dihapus permanen. Titik nonaktif tidak bisa dipilih untuk pesanan baru, dan bisa dipakai lagi lewat tombol Ubah.`,
+    dampak:
+      pakai.mendatang > 0
+        ? `${pakai.mendatang} pesanan untuk perjalanan mendatang tetap naik atau turun di titik ini. E-tiketnya tidak berubah, jadi kabari penumpangnya bila titik ini benar-benar tutup.`
+        : undefined,
+  };
+}
+
+async function muatTitik(tx: Tx, id: number, kunci: boolean): Promise<{ titik: TitikNaik; namaKota: string }> {
+  const kueri = tx
     .select({ titik: titikNaik, namaKota: kota.nama })
     .from(titikNaik)
     .innerJoin(kota, eq(kota.id, titikNaik.kotaId))
     .where(eq(titikNaik.id, id));
+  const [baris] = kunci ? await kueri.for("update", { of: titikNaik }) : await kueri;
   if (!baris) throw new GalatTidakDitemukan("Titik naik");
-  try {
-    await db.transaction((tx) => pastikanBukanTitikTerakhir(tx, baris.titik, baris.namaKota));
-  } catch (e) {
-    if (e instanceof GalatAturan) return { cara: "tolak", judul: `${baris.titik.nama} belum bisa dihapus`, penjelasan: e.message };
-    throw e;
-  }
-  return {
-    cara: "hapus",
-    judul: `Hapus titik naik ${baris.titik.nama}?`,
-    penjelasan: `Titik naik di ${baris.namaKota} ini akan dihapus permanen. Belum ada tiket yang memakainya.`,
-  };
+  return baris;
 }
 
-export async function hapusTitikNaik(aktor: AktorMungkin, id: number): Promise<{ pesan: string }> {
+export async function rencanaHapusTitikNaik(aktor: AktorMungkin, id: number): Promise<RencanaHapus> {
   wajibIzin(aktor, "master:ubah");
   return db.transaction(async (tx) => {
-    const [baris] = await tx
-      .select({ titik: titikNaik, namaKota: kota.nama })
-      .from(titikNaik)
-      .innerJoin(kota, eq(kota.id, titikNaik.kotaId))
-      .where(eq(titikNaik.id, id))
-      .for("update", { of: titikNaik });
-    if (!baris) throw new GalatTidakDitemukan("Titik naik");
+    const baris = await muatTitik(tx, id, false);
+    const rencana = rencanaTitik(baris.titik, baris.namaKota, await pemakaianTitik(tx, id));
+    if (rencana.cara === "tolak") return rencana;
+    try {
+      await pastikanBukanTitikTerakhir(tx, baris.titik, baris.namaKota);
+    } catch (e) {
+      if (!(e instanceof GalatAturan)) throw e;
+      return { cara: "tolak", judul: `${baris.titik.nama} belum bisa ${rencana.cara === "hapus" ? "dihapus" : "dinonaktifkan"}`, penjelasan: e.message };
+    }
+    return rencana;
+  });
+}
+
+/** Menghapus titik naik; bila sudah tercatat di pesanan, titik hanya dinonaktifkan. */
+export async function hapusTitikNaik(aktor: AktorMungkin, id: number): Promise<{ cara: "hapus" | "nonaktifkan"; pesan: string }> {
+  wajibIzin(aktor, "master:ubah");
+  return db.transaction(async (tx) => {
+    const baris = await muatTitik(tx, id, true);
+    const rencana = rencanaTitik(baris.titik, baris.namaKota, await pemakaianTitik(tx, id));
+    if (rencana.cara === "tolak") throw new GalatAturan(rencana.penjelasan);
     await pastikanBukanTitikTerakhir(tx, baris.titik, baris.namaKota);
-    await tx.delete(titikNaik).where(eq(titikNaik.id, id));
+
+    if (rencana.cara === "hapus") {
+      await tx.delete(titikNaik).where(eq(titikNaik.id, id));
+      await catatAudit(tx, aktor, {
+        aksi: "hapus",
+        entitas: "titik_naik",
+        entitasId: id,
+        ringkasan: `Menghapus titik naik ${baris.titik.nama} di ${baris.namaKota}.`,
+        sebelum: ringkasTitik(baris.titik),
+      });
+      return { cara: "hapus" as const, pesan: `Titik naik ${baris.titik.nama} dihapus` };
+    }
+    await tx.update(titikNaik).set({ aktif: false }).where(eq(titikNaik.id, id));
     await catatAudit(tx, aktor, {
-      aksi: "hapus",
+      aksi: "nonaktifkan",
       entitas: "titik_naik",
       entitasId: id,
-      ringkasan: `Menghapus titik naik ${baris.titik.nama} di ${baris.namaKota}.`,
-      sebelum: ringkasTitik(baris.titik),
+      ringkasan: `Menonaktifkan titik naik ${baris.titik.nama} di ${baris.namaKota} (sudah tercatat di pesanan, jadi tidak dihapus).`,
+      sebelum: { aktif: true },
+      sesudah: { aktif: false },
     });
-    return { pesan: `Titik naik ${baris.titik.nama} dihapus` };
+    return { cara: "nonaktifkan" as const, pesan: `Titik naik ${baris.titik.nama} dinonaktifkan, tidak dihapus, karena sudah tercatat di pesanan` };
   });
 }
