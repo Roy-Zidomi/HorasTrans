@@ -59,8 +59,16 @@ export async function tutupKoneksi(): Promise<void> {
 export const KODE_PG = {
   unikDilanggar: "23505",
   fkDilanggar: "23503",
+  /** Menghapus baris yang masih dirujuk (ON DELETE RESTRICT). PostgreSQL 18 memakai kode ini, bukan 23503. */
+  restrikDilanggar: "23001",
   cekDilanggar: "23514",
   eksklusiDilanggar: "23P01",
+  /**
+   * Dua transaksi bersamaan yang saling menunggu pada exclusion constraint yang sama:
+   * PostgreSQL membatalkan salah satunya dengan kode ini. Bagi pemesan artinya sama
+   * dengan 23P01: kursi sudah diambil orang lain.
+   */
+  kebuntuan: "40P01",
 } as const;
 
 export type GalatPg = { code?: string; constraint_name?: string; message: string };

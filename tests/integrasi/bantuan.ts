@@ -136,3 +136,75 @@ export async function buatPerjalanan(
 
 /** Urutan kota pada rute dasar, supaya tes terbaca seperti kalimat PRD. */
 export const URUTAN = { Kualanamu: 0, Medan: 1, Sidikalang: 2, "Dolok Sanggul": 3 } as const;
+
+// ---------------------------------------------------------------------------
+// Pembantu tambahan untuk tes layanan
+// ---------------------------------------------------------------------------
+
+import { hariIniWib, tambahHari } from "@/lib/waktu";
+import { tarif, tiket, type StatusTiket } from "@/db/skema";
+
+/** Tanggal WIB relatif terhadap hari ini: hari(0) = hari ini, hari(-3) = tiga hari lalu. */
+export function hari(geser: number): string {
+  return tambahHari(hariIniWib(), geser);
+}
+
+/** Tarif dua arah untuk keenam pasangan kota pada rute dasar, berlaku sejak sebulan lalu tanpa batas akhir. */
+export async function buatTarifDasar(dasar: DataDasar, berlakuDari = hari(-30)): Promise<void> {
+  const pasangan: [(typeof NAMA_KOTA)[number], (typeof NAMA_KOTA)[number], number][] = [
+    ["Kualanamu", "Medan", 50_000],
+    ["Sidikalang", "Dolok Sanggul", 60_000],
+    ["Medan", "Sidikalang", 150_000],
+    ["Kualanamu", "Sidikalang", 190_000],
+    ["Medan", "Dolok Sanggul", 200_000],
+    ["Kualanamu", "Dolok Sanggul", 240_000],
+  ];
+  await db.insert(tarif).values(
+    pasangan.flatMap(([a, b, harga]) => [
+      { kotaAsalId: dasar.kotaId[a], kotaTujuanId: dasar.kotaId[b], kelasId: dasar.kelasId, harga, berlakuDari },
+      { kotaAsalId: dasar.kotaId[b], kotaTujuanId: dasar.kotaId[a], kelasId: dasar.kelasId, harga, berlakuDari },
+    ]),
+  );
+}
+
+/** Menaruh satu tiket langsung di tabel, melewati layanan aplikasi. */
+export async function isiTiket(
+  perjalananId: number,
+  nomorKursi: string,
+  naik: keyof typeof URUTAN,
+  turun: keyof typeof URUTAN,
+  status: StatusTiket = "terjual",
+): Promise<string> {
+  const [baris] = await db
+    .insert(tiket)
+    .values({ perjalananId, nomorKursi, urutanNaik: URUTAN[naik], urutanTurun: URUTAN[turun], status })
+    .returning({ id: tiket.id });
+  return baris!.id;
+}
+
+const TABEL_POTRET = [
+  "kota", "titik_naik", "rute", "rute_kota", "kelas", "denah_kursi", "kursi", "bus", "jadwal", "jadwal_bus",
+  "perjalanan", "perjalanan_kota", "tiket", "tarif", "aturan_layanan", "masa_jual_khusus", "pengguna", "kode_pemulihan", "log_audit",
+] as const;
+
+/** Sidik isi semua tabel. Dua potret yang sama berarti tidak ada satu baris pun yang berubah. */
+export async function potret(): Promise<Record<string, string>> {
+  const hasil: Record<string, string> = {};
+  for (const tabel of TABEL_POTRET) {
+    const baris = await db.execute<{ sidik: string }>(
+      sql.raw(`SELECT count(*)::text || ':' || coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') AS sidik FROM "${tabel}" t`),
+    );
+    hasil[tabel] = baris[0]?.sidik ?? "";
+  }
+  return hasil;
+}
+
+/** Menangkap galat yang dilempar sebuah aksi; gagal bila aksinya justru berhasil. */
+export async function galatDari(aksi: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await aksi();
+  } catch (e) {
+    return e;
+  }
+  throw new Error("Aksi seharusnya ditolak, tetapi berhasil.");
+}

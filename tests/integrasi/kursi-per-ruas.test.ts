@@ -162,10 +162,56 @@ describe("P-03/O-03 kursi per ruas: exclusion constraint di PostgreSQL", () => {
       const gagal = hasil.filter((h) => h.status === "rejected");
       expect(berhasil).toHaveLength(1);
       expect(gagal).toHaveLength(1);
-      expect(sebagaiGalatPg((gagal[0] as PromiseRejectedResult).reason)?.constraint_name).toBe(BATASAN);
+      // Bila kedua transaksi benar-benar bersamaan, keduanya saling menunggu dan PostgreSQL
+      // membatalkan salah satunya sebagai kebuntuan (40P01). Bila sedikit berselang, yang kedua
+      // ditolak exclusion constraint (23P01). Keduanya penolakan oleh basis data.
+      const galat = sebagaiGalatPg((gagal[0] as PromiseRejectedResult).reason);
+      expect([KODE_PG.eksklusiDilanggar, KODE_PG.kebuntuan]).toContain(galat?.code);
+      if (galat?.code === KODE_PG.eksklusiDilanggar) expect(galat.constraint_name).toBe(BATASAN);
 
       const tersimpan = await db.select().from(tiket).where(eq(tiket.perjalananId, perjalananId));
       expect(tersimpan).toHaveLength(1);
+    } finally {
+      await a.sql.end({ timeout: 5 });
+      await b.sql.end({ timeout: 5 });
+    }
+  });
+
+  it("P-03: pesanan pertama yang tersimpan menang; yang kedua menunggu lalu ditolak exclusion constraint", async () => {
+    const a = buatKoneksi(process.env.DATABASE_URL!, { maks: 1 });
+    const b = buatKoneksi(process.env.DATABASE_URL!, { maks: 1 });
+    const jeda = (ms: number) => new Promise((selesai) => setTimeout(selesai, ms));
+    try {
+      let lepas = () => {};
+      const ditahan = new Promise<void>((selesai) => (lepas = selesai));
+      // Pembeli pertama sudah menulis kuncinya tetapi transaksinya belum selesai.
+      const pertama = a.db.transaction(async (tx) => {
+        await tx.insert(tiket).values({ perjalananId, nomorKursi: "5A", urutanNaik: URUTAN.Medan, urutanTurun: URUTAN.Sidikalang, status: "terkunci" });
+        await ditahan;
+      });
+      await jeda(150);
+      // Pembeli kedua memilih ruas yang tumpang tindih: PostgreSQL menahannya sampai yang pertama selesai.
+      let keduaSelesai = false;
+      const kedua = b.db
+        .insert(tiket)
+        .values({ perjalananId, nomorKursi: "5A", urutanNaik: URUTAN.Kualanamu, urutanTurun: URUTAN["Dolok Sanggul"], status: "terkunci" })
+        .then(
+          () => ({ ok: true as const }),
+          (e: unknown) => ({ ok: false as const, galat: sebagaiGalatPg(e) }),
+        )
+        .finally(() => (keduaSelesai = true));
+      await jeda(300);
+      expect(keduaSelesai).toBe(false);
+
+      lepas();
+      await pertama;
+      const hasilKedua = await kedua;
+
+      expect(hasilKedua.ok).toBe(false);
+      expect(!hasilKedua.ok && hasilKedua.galat?.code).toBe(KODE_PG.eksklusiDilanggar);
+      expect(!hasilKedua.ok && hasilKedua.galat?.constraint_name).toBe(BATASAN);
+      const tersimpan = await db.select().from(tiket).where(eq(tiket.perjalananId, perjalananId));
+      expect(tersimpan.map((t) => t.ruas)).toEqual(["[1,2)"]);
     } finally {
       await a.sql.end({ timeout: 5 });
       await b.sql.end({ timeout: 5 });
