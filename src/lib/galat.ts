@@ -39,3 +39,30 @@ export class GalatTidakDitemukan extends GalatAplikasi {
     super("TIDAK_DITEMUKAN", `${apa} tidak ditemukan. Mungkin sudah dihapus.`);
   }
 }
+
+/**
+ * Kursi yang dipilih sudah diambil pesanan lain pada ruas yang tumpang tindih.
+ * Pesanan pertama yang tersimpan menang; yang ini diminta memilih ulang (PRD "Kunci kursi").
+ */
+export class GalatKursiDiambil extends GalatAplikasi {
+  readonly kolom: GalatKolom;
+  constructor(kursi: string[]) {
+    super(
+      "KURSI_DIAMBIL",
+      kursi.length === 1
+        ? `Kursi ${kursi[0]} baru saja diambil orang lain. Pilih kursi lain.`
+        : `Kursi ${kursi.join(", ")} baru saja diambil orang lain. Pilih kursi lain.`,
+    );
+    this.kolom = { kursi };
+  }
+}
+
+/**
+ * Pesanan tidak ada, atau peminta belum membuktikan bahwa pesanan itu miliknya.
+ * Pesannya sengaja sama untuk kedua keadaan, supaya kode booking tidak bisa ditebak-tebak.
+ */
+export class GalatAksesPesanan extends GalatAplikasi {
+  constructor() {
+    super("PERLU_BUKTI", "Pesanan tidak ditemukan. Buka dengan kode booking dan email atau nomor telepon pemesan.");
+  }
+}
