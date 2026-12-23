@@ -601,7 +601,8 @@ async function utama(): Promise<boolean> {
   const versiNext = (JSON.parse(readFileSync(path.resolve("node_modules/next/package.json"), "utf8")) as { version: string }).version;
   tulis(`Uji beban HTTP Horas Trans: ${angka(JUMLAH)} pengguna virtual per gelombang, benih acak ${BENIH}`);
   tulis(`Dijalankan ${formatTanggalJam(new Date())}`);
-  tulis(`Mesin: ${os.cpus()[0]?.model.trim() ?? "tidak dikenal"} (${os.cpus().length} inti logis), RAM ${Math.round(os.totalmem() / 2 ** 30)} GB, ${os.type()} ${os.release()}`);
+  const mesin = { prosesor: os.cpus()[0]?.model.trim() ?? "tidak dikenal", intiLogis: os.cpus().length, ramGb: Math.round(os.totalmem() / 2 ** 30), sistem: `${os.type()} ${os.release()}` };
+  tulis(`Mesin: ${mesin.prosesor} (${mesin.intiLogis} inti logis), RAM ${mesin.ramGb} GB, ${mesin.sistem}`);
 
   tulis();
   tulis(`Menyiapkan basis data ${NAMA_DB}: dibuat ulang, migrasi, data contoh`);
@@ -765,8 +766,9 @@ async function utama(): Promise<boolean> {
 
     if (arg.laporan) {
       const berkas = path.resolve(arg.laporan);
-      writeFileSync(berkas, `${JSON.stringify({ dijalankanPada: new Date().toISOString(), pengguna: JUMLAH, benih: BENIH, prosesServer: JUMLAH_SERVER, next: versiNext, node: process.version, postgresql: versi, lolos, tahapan }, null, 2)}\n`);
-      tulis(`Laporan JSON: ${berkas}`);
+      writeFileSync(berkas, `${JSON.stringify({ dijalankanPada: new Date().toISOString(), pengguna: JUMLAH, benih: BENIH, prosesServer: JUMLAH_SERVER, mesin, next: versiNext, node: process.version, postgresql: versi, lolos, tahapan }, null, 2)}\n`);
+      // Jalur relatif terhadap folder proyek, supaya keluaran yang disimpan tidak memuat nama folder pengguna.
+      tulis(`Laporan JSON: ${path.relative(process.cwd(), berkas).replaceAll(path.sep, "/") || berkas}`);
     }
     return lolos;
   } finally {

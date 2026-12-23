@@ -1,0 +1,316 @@
+{
+  "dijalankanPada": "2026-12-23T10:12:59.137Z",
+  "pengguna": 500,
+  "benih": 20261223,
+  "prosesServer": 2,
+  "mesin": {
+    "prosesor": "13th Gen Intel(R) Core(TM) i5-13450HX",
+    "intiLogis": 16,
+    "ramGb": 28,
+    "sistem": "Windows_NT 10.0.26300"
+  },
+  "next": "16.5.3",
+  "node": "v24.18.0",
+  "postgresql": "18.7",
+  "lolos": true,
+  "tahapan": [
+    {
+      "judul": "Tahap 0. Uji diri pemeriksa kursi ganda",
+      "angka": [],
+      "periksa": [
+        {
+          "nama": "PostgreSQL menolak tiket kedua di kursi dan ruas yang sama (exclusion constraint)",
+          "lolos": true,
+          "rincian": "kode galat 23P01"
+        },
+        {
+          "nama": "tanpa constraint, pemeriksa menemukan kursi ganda buatan",
+          "lolos": true,
+          "rincian": "kueri SQL 1, hitung ulang di skrip 1"
+        },
+        {
+          "nama": "transaksi uji dibatalkan: constraint utuh dan tidak ada baris tersisa",
+          "lolos": true,
+          "rincian": "constraint 1, pesanan 0, tiket 0"
+        }
+      ]
+    },
+    {
+      "judul": "Tahap 1. Rebutan acak pada perjalanan 181, Kualanamu ke Dolok Sanggul, berangkat 24 Des 2026, 12.00 WIB, 28 kursi",
+      "angka": [
+        [
+          "permintaan bersamaan",
+          "500"
+        ],
+        [
+          "pesanan dibuat",
+          "36"
+        ],
+        [
+          "ditolak, kursi diambil orang lain",
+          "464"
+        ],
+        [
+          "galat lain",
+          "0"
+        ],
+        [
+          "kursi yang terkunci",
+          "55"
+        ],
+        [
+          "lama sampai semua terjawab",
+          "5,42 dtk (median 4,95 dtk, persentil 95 5,32 dtk, terlama 5,37 dtk)"
+        ]
+      ],
+      "periksa": [
+        {
+          "nama": "ada pesanan yang berhasil",
+          "lolos": true,
+          "rincian": "36"
+        },
+        {
+          "nama": "nol kursi ganda",
+          "lolos": true,
+          "rincian": "kueri SQL 0, hitung ulang di skrip 0"
+        },
+        {
+          "nama": "isi tiap potongan jalan tidak melebihi 28 kursi",
+          "lolos": true,
+          "rincian": "26, 26, 22"
+        },
+        {
+          "nama": "tiap pesanan memegang persis kursi yang diminta, dengan harga dari server",
+          "lolos": true,
+          "rincian": "36 dari 36"
+        },
+        {
+          "nama": "tidak ada pesanan tersimpan tanpa jawaban berhasil",
+          "lolos": true,
+          "rincian": "36 pesanan baru di basis data, 36 jawaban berhasil"
+        },
+        {
+          "nama": "tiap penolakan menyebut kursi yang memang dipegang orang lain",
+          "lolos": true,
+          "rincian": "464 dari 464"
+        },
+        {
+          "nama": "tidak ada galat selain kursi diambil orang lain",
+          "lolos": true,
+          "rincian": "0"
+        }
+      ]
+    },
+    {
+      "judul": "Tahap 2. Semua pengguna meminta kursi 1A dan 1B untuk Kualanamu ke Dolok Sanggul pada perjalanan 362, Kualanamu ke Dolok Sanggul, berangkat 24 Des 2026, 20.30 WIB, 28 kursi",
+      "angka": [
+        [
+          "permintaan bersamaan",
+          "500"
+        ],
+        [
+          "pesanan dibuat",
+          "1"
+        ],
+        [
+          "ditolak, kursi diambil orang lain",
+          "499"
+        ],
+        [
+          "galat lain",
+          "0"
+        ],
+        [
+          "kursi yang terkunci",
+          "2"
+        ],
+        [
+          "lama sampai semua terjawab",
+          "3,01 dtk (median 2,47 dtk, persentil 95 2,96 dtk, terlama 2,98 dtk)"
+        ]
+      ],
+      "periksa": [
+        {
+          "nama": "tepat satu pengguna yang mendapat kursinya",
+          "lolos": true,
+          "rincian": "1"
+        },
+        {
+          "nama": "nol kursi ganda",
+          "lolos": true,
+          "rincian": "kueri SQL 0, hitung ulang di skrip 0"
+        },
+        {
+          "nama": "isi tiap potongan jalan tidak melebihi 28 kursi",
+          "lolos": true,
+          "rincian": "2, 2, 2"
+        },
+        {
+          "nama": "tiap pesanan memegang persis kursi yang diminta, dengan harga dari server",
+          "lolos": true,
+          "rincian": "1 dari 1"
+        },
+        {
+          "nama": "tidak ada pesanan tersimpan tanpa jawaban berhasil",
+          "lolos": true,
+          "rincian": "1 pesanan baru di basis data, 1 jawaban berhasil"
+        },
+        {
+          "nama": "tiap penolakan menyebut kursi yang memang dipegang orang lain",
+          "lolos": true,
+          "rincian": "499 dari 499"
+        },
+        {
+          "nama": "tidak ada galat selain kursi diambil orang lain",
+          "lolos": true,
+          "rincian": "0"
+        }
+      ]
+    },
+    {
+      "judul": "Tahap 3. Separuh pemenang tahap 1 membayar bersamaan; notifikasi webhook tiap pembayaran datang tiga kali",
+      "angka": [
+        [
+          "pesanan yang dibayar",
+          "18"
+        ],
+        [
+          "pesanan yang dibiarkan",
+          "18"
+        ],
+        [
+          "notifikasi webhook terkirim",
+          "54"
+        ],
+        [
+          "lama sampai semua selesai",
+          "2,02 dtk"
+        ]
+      ],
+      "periksa": [
+        {
+          "nama": "semua langkah pembayaran terjawab",
+          "lolos": true,
+          "rincian": "18 dari 18"
+        },
+        {
+          "nama": "webhook menjawab 200 untuk tiap notifikasi, termasuk yang berulang",
+          "lolos": true,
+          "rincian": "54 dari 54"
+        },
+        {
+          "nama": "tiap pesanan yang dibayar terbit dengan semua kursinya terjual",
+          "lolos": true,
+          "rincian": "18 dari 18"
+        },
+        {
+          "nama": "tiga notifikasi tetap satu pembayaran lunas, satu penerbitan, satu pasang kiriman e-tiket",
+          "lolos": true,
+          "rincian": "18 dari 18"
+        },
+        {
+          "nama": "pesanan yang tidak dibayar tetap menunggu pembayaran",
+          "lolos": true,
+          "rincian": "18 dari 18"
+        },
+        {
+          "nama": "nol kursi ganda",
+          "lolos": true,
+          "rincian": "kueri SQL 0"
+        }
+      ]
+    },
+    {
+      "judul": "Tahap 4. Kunci yang tidak dibayar habis, lalu 500 pengguna baru berebut lagi pada perjalanan 181",
+      "angka": [
+        [
+          "permintaan bersamaan",
+          "500"
+        ],
+        [
+          "pesanan dibuat",
+          "22"
+        ],
+        [
+          "ditolak, kursi diambil orang lain",
+          "478"
+        ],
+        [
+          "galat lain",
+          "0"
+        ],
+        [
+          "kursi yang terkunci",
+          "30"
+        ],
+        [
+          "lama sampai semua terjawab",
+          "3,13 dtk (median 2,77 dtk, persentil 95 3,04 dtk, terlama 3,10 dtk)"
+        ]
+      ],
+      "periksa": [
+        {
+          "nama": "kursi yang kuncinya habis bisa dipesan lagi",
+          "lolos": true,
+          "rincian": "22 pesanan baru"
+        },
+        {
+          "nama": "pesanan yang tidak dibayar menjadi kedaluwarsa dan kursinya lepas",
+          "lolos": true,
+          "rincian": "18 dari 18"
+        },
+        {
+          "nama": "kursi yang sudah terjual tetap milik pembelinya",
+          "lolos": true,
+          "rincian": "29 tiket terjual, sama seperti sebelum gelombang ini"
+        },
+        {
+          "nama": "nol kursi ganda",
+          "lolos": true,
+          "rincian": "kueri SQL 0, hitung ulang di skrip 0"
+        },
+        {
+          "nama": "isi tiap potongan jalan tidak melebihi 28 kursi",
+          "lolos": true,
+          "rincian": "23, 27, 26"
+        },
+        {
+          "nama": "tiap pesanan memegang persis kursi yang diminta, dengan harga dari server",
+          "lolos": true,
+          "rincian": "22 dari 22"
+        },
+        {
+          "nama": "tidak ada pesanan tersimpan tanpa jawaban berhasil",
+          "lolos": true,
+          "rincian": "22 pesanan baru di basis data, 22 jawaban berhasil"
+        },
+        {
+          "nama": "tiap penolakan menyebut kursi yang memang dipegang orang lain",
+          "lolos": true,
+          "rincian": "478 dari 478"
+        },
+        {
+          "nama": "tidak ada galat selain kursi diambil orang lain",
+          "lolos": true,
+          "rincian": "0"
+        }
+      ]
+    },
+    {
+      "judul": "Penutup",
+      "angka": [
+        [
+          "permintaan pesanan lewat HTTP",
+          "1.500"
+        ]
+      ],
+      "periksa": [
+        {
+          "nama": "log server tanpa galat tak terduga",
+          "lolos": true,
+          "rincian": "0 baris"
+        }
+      ]
+    }
+  ]
+}

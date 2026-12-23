@@ -1,0 +1,78 @@
+Uji beban HTTP Horas Trans: 500 pengguna virtual per gelombang, benih acak 20261223
+Dijalankan 23 Des 2026, 17.12 WIB
+Mesin: 13th Gen Intel(R) Core(TM) i5-13450HX (16 inti logis), RAM 28 GB, Windows_NT 10.0.26300
+
+Menyiapkan basis data horastrans_beban: dibuat ulang, migrasi, data contoh
+Membangun aplikasi (next build)
+Server: 1 proses next start 16.5.3 (build produksi) di http://127.0.0.1:3200, Node v24.18.0, PostgreSQL 18.7, adapter tiruan
+
+Tahap 0. Uji diri pemeriksa kursi ganda
+  [lolos] PostgreSQL menolak tiket kedua di kursi dan ruas yang sama (exclusion constraint): kode galat 23P01
+  [lolos] tanpa constraint, pemeriksa menemukan kursi ganda buatan: kueri SQL 1, hitung ulang di skrip 1
+  [lolos] transaksi uji dibatalkan: constraint utuh dan tidak ada baris tersisa: constraint 1, pesanan 0, tiket 0
+
+Tahap 1. Rebutan acak pada perjalanan 181, Kualanamu ke Dolok Sanggul, berangkat 24 Des 2026, 12.00 WIB, 28 kursi
+  permintaan bersamaan               500
+  pesanan dibuat                     37
+  ditolak, kursi diambil orang lain  463
+  galat lain                         0
+  kursi yang terkunci                65
+  lama sampai semua terjawab         7,08 dtk (median 6,65 dtk, persentil 95 6,99 dtk, terlama 7,04 dtk)
+  [lolos] ada pesanan yang berhasil: 37
+  [lolos] nol kursi ganda: kueri SQL 0, hitung ulang di skrip 0
+  [lolos] isi tiap potongan jalan tidak melebihi 28 kursi: 27, 25, 22
+  [lolos] tiap pesanan memegang persis kursi yang diminta, dengan harga dari server: 37 dari 37
+  [lolos] tidak ada pesanan tersimpan tanpa jawaban berhasil: 37 pesanan baru di basis data, 37 jawaban berhasil
+  [lolos] tiap penolakan menyebut kursi yang memang dipegang orang lain: 463 dari 463
+  [lolos] tidak ada galat selain kursi diambil orang lain: 0
+
+Tahap 2. Semua pengguna meminta kursi 1A dan 1B untuk Kualanamu ke Dolok Sanggul pada perjalanan 362, Kualanamu ke Dolok Sanggul, berangkat 24 Des 2026, 20.30 WIB, 28 kursi
+  permintaan bersamaan               500
+  pesanan dibuat                     1
+  ditolak, kursi diambil orang lain  499
+  galat lain                         0
+  kursi yang terkunci                2
+  lama sampai semua terjawab         4,97 dtk (median 4,63 dtk, persentil 95 4,92 dtk, terlama 4,96 dtk)
+  [lolos] tepat satu pengguna yang mendapat kursinya: 1
+  [lolos] nol kursi ganda: kueri SQL 0, hitung ulang di skrip 0
+  [lolos] isi tiap potongan jalan tidak melebihi 28 kursi: 2, 2, 2
+  [lolos] tiap pesanan memegang persis kursi yang diminta, dengan harga dari server: 1 dari 1
+  [lolos] tidak ada pesanan tersimpan tanpa jawaban berhasil: 1 pesanan baru di basis data, 1 jawaban berhasil
+  [lolos] tiap penolakan menyebut kursi yang memang dipegang orang lain: 499 dari 499
+  [lolos] tidak ada galat selain kursi diambil orang lain: 0
+
+Tahap 3. Separuh pemenang tahap 1 membayar bersamaan; notifikasi webhook tiap pembayaran datang tiga kali
+  pesanan yang dibayar         19
+  pesanan yang dibiarkan       18
+  notifikasi webhook terkirim  57
+  lama sampai semua selesai    2,88 dtk
+  [lolos] semua langkah pembayaran terjawab: 19 dari 19
+  [lolos] webhook menjawab 200 untuk tiap notifikasi, termasuk yang berulang: 57 dari 57
+  [lolos] tiap pesanan yang dibayar terbit dengan semua kursinya terjual: 19 dari 19
+  [lolos] tiga notifikasi tetap satu pembayaran lunas, satu penerbitan, satu pasang kiriman e-tiket: 19 dari 19
+  [lolos] pesanan yang tidak dibayar tetap menunggu pembayaran: 18 dari 18
+  [lolos] nol kursi ganda: kueri SQL 0
+
+Tahap 4. Kunci yang tidak dibayar habis, lalu 500 pengguna baru berebut lagi pada perjalanan 181
+  permintaan bersamaan               500
+  pesanan dibuat                     19
+  ditolak, kursi diambil orang lain  481
+  galat lain                         0
+  kursi yang terkunci                25
+  lama sampai semua terjawab         5,16 dtk (median 4,82 dtk, persentil 95 5,13 dtk, terlama 5,15 dtk)
+  [lolos] kursi yang kuncinya habis bisa dipesan lagi: 19 pesanan baru
+  [lolos] pesanan yang tidak dibayar menjadi kedaluwarsa dan kursinya lepas: 18 dari 18
+  [lolos] kursi yang sudah terjual tetap milik pembelinya: 37 tiket terjual, sama seperti sebelum gelombang ini
+  [lolos] nol kursi ganda: kueri SQL 0, hitung ulang di skrip 0
+  [lolos] isi tiap potongan jalan tidak melebihi 28 kursi: 25, 28, 25
+  [lolos] tiap pesanan memegang persis kursi yang diminta, dengan harga dari server: 19 dari 19
+  [lolos] tidak ada pesanan tersimpan tanpa jawaban berhasil: 19 pesanan baru di basis data, 19 jawaban berhasil
+  [lolos] tiap penolakan menyebut kursi yang memang dipegang orang lain: 481 dari 481
+  [lolos] tidak ada galat selain kursi diambil orang lain: 0
+
+Penutup
+  permintaan pesanan lewat HTTP  1.500
+  [lolos] log server tanpa galat tak terduga: 0 baris
+
+HASIL: LOLOS. 33 pemeriksaan lolos, nol kursi ganda.
+Laporan JSON: docs/hasil/uji-beban-1-proses.json
