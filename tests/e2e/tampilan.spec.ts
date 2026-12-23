@@ -51,7 +51,7 @@ async function pelanggaran(page: Page): Promise<string[]> {
 
 test.describe("Aksesibilitas WCAG 2.2 AA: halaman publik", () => {
   for (const [jalur, judul] of [
-    ["/", /Bus Horas Trans/],
+    ["/", "Pesan tiket bus Horas Trans"],
     ["/staf/masuk", "Masuk staf"],
     ["/staf/tanpa-akses", "Akun ini tidak punya akses ke halaman itu"],
   ] as const) {

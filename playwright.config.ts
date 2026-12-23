@@ -29,7 +29,10 @@ export default defineConfig({
   projects: [
     // Login nyata (kata sandi + kode verifikasi) untuk tiap peran; sesinya dipakai tes lain.
     { name: "penyiapan", testMatch: /.*\.setup\.ts/ },
-    { name: "panel", testMatch: /.*\.spec\.ts/, dependencies: ["penyiapan"] },
+    // Penjualan web tidak butuh sesi staf dan berjalan lebih dulu, di atas data seed yang belum
+    // diubah tes panel (jadwal tambahan, titik naik baru, tarif yang diganti).
+    { name: "penjualan", testMatch: /penjualan\.spec\.ts/ },
+    { name: "panel", testMatch: /.*\.spec\.ts/, testIgnore: /penjualan\.spec\.ts/, dependencies: ["penyiapan"] },
   ],
   webServer: {
     command: `npm run build && npm run start -- -p ${PORT}`,
