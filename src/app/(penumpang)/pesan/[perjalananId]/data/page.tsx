@@ -11,7 +11,7 @@ import { TautanTombol } from "@/komponen/ui/tombol";
 import { alamatCari, alamatData, alamatKursi, alamatMasuk, bacaKursi, bacaRuas, bacaTitik } from "@/lib/alur";
 import { idDari } from "@/lib/daftar";
 import { rincianRuas } from "@/server/layanan/pencarian";
-import { profilPemesan } from "@/server/layanan/pesanan";
+import { pesananPemegangKursi, profilPemesan } from "@/server/layanan/pesanan";
 import { ambilPemesan } from "@/server/pemesan";
 
 export const metadata: Metadata = { title: "Data penumpang" };
@@ -68,13 +68,33 @@ async function Isi({ params, searchParams }: PageProps<"/pesan/[perjalananId]/da
     );
   }
 
+  const pemesan = await ambilPemesan();
   const terisi = kursi.filter((k) => r.denah.kursi.some((d) => d.nomor === k && d.terisi));
   if (terisi.length > 0) {
+    // Kursi itu bisa saja dipegang pesanan pemesan ini sendiri, misalnya ia kembali ke halaman ini setelah memesan.
+    const milik = await pesananPemegangKursi(pemesan, { perjalananId: id, urutanNaik: ruas.naik, urutanTurun: ruas.turun, kursi: terisi });
+    if (milik) {
+      return (
+        <>
+          {kepala}
+          <Catatan jenis="info" judul={`Kursi ${terisi.join(", ")} sudah ada di pesanan Anda`}>
+            <p>
+              Pesanan dengan kode booking <span className="font-mono font-medium text-tinta">{milik}</span> sudah memegang kursi itu. Lanjutkan dari halaman pesanannya.
+            </p>
+            <p className="mt-3">
+              <TautanTombol ukuran="kecil" href={`/pesanan/${milik}`}>
+                Buka pesanan
+              </TautanTombol>
+            </p>
+          </Catatan>
+        </>
+      );
+    }
     return (
       <>
         {kepala}
         <Catatan jenis="waspada" peran="alert" judul={`Kursi ${terisi.join(", ")} sudah tidak tersedia`}>
-          <p>Kursi itu baru saja dipesan. Bila Anda sendiri yang baru memesannya, buka pesanannya lewat halaman cek pesanan.</p>
+          <p>Kursi itu baru saja dipesan orang lain. Pilih kursi lain untuk melanjutkan.</p>
           <p className="mt-3 flex flex-wrap gap-2">
             <TautanTombol varian="kedua" ukuran="kecil" href={alamatKursi(id, { ...ruas, kursi: kursi.filter((k) => !terisi.includes(k)), tn, tt })}>
               Pilih kursi lain
@@ -88,7 +108,7 @@ async function Isi({ params, searchParams }: PageProps<"/pesan/[perjalananId]/da
     );
   }
 
-  const profil = await profilPemesan(await ambilPemesan());
+  const profil = await profilPemesan(pemesan);
   const diSini = alamatData(id, { ...ruas, kursi, tn: titikNaik.id, tt: titikTurun.id });
   return (
     <>

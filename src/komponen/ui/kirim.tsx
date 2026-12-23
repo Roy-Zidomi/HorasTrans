@@ -1,5 +1,6 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useCallback, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import type { GalatKolom } from "@/lib/galat";
 import type { HasilAksi } from "@/lib/hasil";
@@ -26,7 +27,9 @@ export function useKirim<M, D>(
         let hasil: HasilAksi<D>;
         try {
           hasil = await aksi(masukan);
-        } catch {
+        } catch (e) {
+          // Aksi yang mengalihkan halaman (redirect) tiba di sini sebagai galat khusus Next.js; teruskan.
+          unstable_rethrow(e);
           hasil = { ok: false, kode: "JARINGAN", pesan: "Tidak tersambung ke server. Periksa koneksi lalu coba lagi." };
         }
         if (hasil.ok) {

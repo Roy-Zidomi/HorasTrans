@@ -1,5 +1,6 @@
 "use server";
 
+import { redirect, RedirectType } from "next/navigation";
 import { after } from "next/server";
 import type { StatusPesanan } from "@/db/skema";
 import type { HasilAksi } from "@/lib/hasil";
@@ -19,12 +20,16 @@ function kirimTiketSetelahIni(pesananId: string): void {
   after(() => prosesAntrean({ pesananId }).catch((e: unknown) => console.error("[aksi] gagal mengirim e-tiket:", e)));
 }
 
-/** P-03 sampai P-05: membuat pesanan dan mengunci kursinya. Peramban ini lalu boleh membuka pesanan itu. */
-export async function aksiBuatPesanan(masukan: unknown): Promise<HasilAksi<{ kode: string }>> {
+/**
+ * P-03 sampai P-05: membuat pesanan dan mengunci kursinya. Peramban ini lalu boleh membuka pesanan
+ * itu dan langsung dialihkan ke halamannya, jadi aksi ini hanya "kembali" bila gagal. Pengalihan
+ * menggantikan halaman form di riwayat peramban: tombol kembali tidak membuka form yang sudah terkirim.
+ */
+export async function aksiBuatPesanan(masukan: unknown): Promise<HasilAksi<never>> {
   return jalankanAksiPemesan(async (pemesan) => {
     const dibuat = await buatPesanan(pemesan, masukan);
     await beriAkses({ kode: dibuat.kode, versi: dibuat.versiAkses });
-    return { kode: dibuat.kode };
+    redirect(`/pesanan/${dibuat.kode}`, RedirectType.replace);
   });
 }
 
@@ -55,11 +60,11 @@ export async function aksiBatalkan(kode: string, masukan: unknown): Promise<Hasi
   return jalankanAksiPemesan((pemesan) => batalkanPesanan(pemesan, kode, masukan));
 }
 
-/** P-08: tamu membuka pesanan dengan kode booking + email atau nomor telepon. */
-export async function aksiBukaPesanan(masukan: unknown): Promise<HasilAksi<{ kode: string }>> {
+/** P-08: tamu membuka pesanan dengan kode booking + email atau nomor telepon, lalu dialihkan ke halamannya. */
+export async function aksiBukaPesanan(masukan: unknown): Promise<HasilAksi<never>> {
   return jalankanAksiPemesan(async (pemesan) => {
     const bukti = await bukaPesananTamu(masukan, { ip: pemesan.ip });
     await beriAkses(bukti);
-    return { kode: bukti.kode };
+    redirect(`/pesanan/${bukti.kode}`);
   });
 }

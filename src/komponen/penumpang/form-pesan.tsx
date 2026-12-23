@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Mail, MessageCircle } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { aksiBuatPesanan } from "@/app/(penumpang)/aksi";
 import { Isian, KotakCentang } from "@/komponen/ui/isian";
@@ -127,8 +127,9 @@ function Form(p: PropsFormPesan & { kunciDraf: string }) {
 
   function kirim() {
     mulai(async () => {
-      let hasil: HasilAksi<{ kode: string }>;
+      let hasil: HasilAksi<never>;
       try {
+        // Bila berhasil, server mengalihkan ke halaman pesanan dan aksi ini tidak pernah "kembali".
         hasil = await aksiBuatPesanan({
           perjalananId: p.perjalananId,
           urutanNaik: p.naik,
@@ -140,19 +141,22 @@ function Form(p: PropsFormPesan & { kunciDraf: string }) {
           totalDilihat: total,
           kunciIdempoten,
         });
-      } catch {
-        hasil = { ok: false, kode: "JARINGAN", pesan: "Tidak tersambung ke server. Periksa koneksi lalu coba lagi. Pesanan belum dibuat." };
-      }
-      if (hasil.ok) {
+      } catch (e) {
         try {
-          sessionStorage.removeItem(p.kunciDraf);
-        } catch {
-          // Tidak apa-apa.
+          // Pengalihan dari server tiba sebagai galat khusus Next.js; teruskan supaya navigasinya selesai.
+          unstable_rethrow(e);
+        } catch (alih) {
+          // Pesanan sudah dibuat: draf di tab ini tidak diperlukan lagi.
+          try {
+            sessionStorage.removeItem(p.kunciDraf);
+          } catch {
+            // Penyimpanan dimatikan: tidak ada yang perlu dihapus.
+          }
+          throw alih;
         }
-        // `replace`: tombol kembali peramban tidak membuka lagi form yang sudah terkirim.
-        router.replace(`/pesanan/${hasil.data.kode}`);
-        return;
+        hasil = { ok: false, kode: "JARINGAN", pesan: "Tidak tersambung ke server. Periksa koneksi lalu coba lagi." };
       }
+      if (hasil.ok) return;
       setGagal({ kode: hasil.kode, pesan: hasil.pesan, kursi: hasil.kode === "KURSI_DIAMBIL" ? (hasil.kolom?.kursi ?? []) : [] });
       if (hasil.kode === "VALIDASI") {
         setGalat(hasil.kolom ?? {});
