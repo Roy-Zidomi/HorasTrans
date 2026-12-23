@@ -53,3 +53,14 @@ export function tulisTelepon(telepon: string): string {
   const lokal = telepon.startsWith("+62") ? `0${telepon.slice(3)}` : telepon;
   return lokal.replace(/^(\d{4})(\d{4})(\d+)$/, "$1 $2 $3");
 }
+
+/**
+ * Nomor telepon Indonesia ke bentuk E.164 ("0812 3456 7890" menjadi "+6281234567890"), atau null
+ * bila bukan nomor ponsel Indonesia. Dipakai peramban untuk menampilkan ulang nomor sebelum bayar;
+ * server memvalidasi sendiri dengan aturan yang sama (src/server/validasi.ts).
+ */
+export function normalTelepon(masukan: string): string | null {
+  const bersih = masukan.trim().replace(/[\s().-]/g, "");
+  const e164 = bersih.startsWith("0") ? `+62${bersih.slice(1)}` : bersih.startsWith("62") ? `+${bersih}` : bersih;
+  return /^\+628\d{7,12}$/.test(e164) ? e164 : null;
+}
