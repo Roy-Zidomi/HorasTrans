@@ -33,9 +33,12 @@ export default defineConfig({
     // diubah tes panel (jadwal tambahan, titik naik baru, tarif yang diganti).
     { name: "penjualan", testMatch: /penjualan\.spec\.ts/ },
     { name: "panel", testMatch: /.*\.spec\.ts/, testIgnore: /penjualan\.spec\.ts/, dependencies: ["penyiapan"] },
+    // Paling akhir: log server tidak boleh memuat galat yang tidak terlihat dari peramban.
+    { name: "penutup", testMatch: /.*\.akhir\.ts/, dependencies: ["penjualan", "panel"] },
   ],
   webServer: {
-    command: `npm run build && npm run start -- -p ${PORT}`,
+    // server.mjs menjalankan `next start` dan menyalin keluarannya ke berkas log untuk tes penutup.
+    command: `npm run build && node tests/e2e/server.mjs ${PORT}`,
     // Halaman statis: server dianggap siap tanpa menunggu basis data e2e dibuat.
     url: `${URL_DASAR}/staf/tanpa-akses`,
     env: ENV_SERVER,

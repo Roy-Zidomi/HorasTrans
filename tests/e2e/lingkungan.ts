@@ -29,6 +29,8 @@ export const ENV_SERVER: Record<string, string> = {
 };
 
 export const FOLDER_AUTH = path.resolve("tests/e2e/.auth");
+/** Salinan keluaran server aplikasi selama tes; ditulis tests/e2e/server.mjs, dibaca tes penutup. */
+export const BERKAS_LOG_SERVER = path.resolve("tests/e2e/.server.log");
 export const BERKAS_AKUN = path.join(FOLDER_AUTH, "akun.json");
 
 export type PeranStaf = "admin" | "loket" | "kru" | "keuangan";
