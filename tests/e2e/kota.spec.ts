@@ -3,7 +3,7 @@
  * dengan pencarian, saringan, pesan galat di kolom, dan aturan "dinonaktifkan, bukan dihapus".
  */
 import { expect, test } from "@playwright/test";
-import { hitung, kueri, tungguPemberitahuan } from "./bantuan";
+import { hitung, isian, kueri, tampak, tungguPemberitahuan } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
 
 test.use({ storageState: berkasSesi("admin") });
@@ -14,10 +14,10 @@ test.describe("O-02 panel admin: kota dan titik naik", () => {
     await page.getByRole("link", { name: "Tambah kota" }).click();
     await expect(page.getByRole("heading", { name: "Tambah kota" })).toBeVisible();
 
-    await page.getByLabel("Titik peta").fill("bukan koordinat");
+    await isian(page, "Titik peta").fill("bukan koordinat");
     await page.getByRole("button", { name: "Simpan kota" }).click();
 
-    const nama = page.getByLabel("Nama kota");
+    const nama = isian(page, "Nama kota");
     await expect(nama).toHaveAttribute("aria-invalid", "true");
     await expect(nama).toBeFocused();
     await expect(page.getByText("Nama kota wajib diisi.")).toBeVisible();
@@ -25,26 +25,26 @@ test.describe("O-02 panel admin: kota dan titik naik", () => {
     await expect(page.getByText(/Tulis titik peta sebagai lintang, bujur/)).toBeVisible();
 
     await nama.fill("Tarutung");
-    await page.getByLabel("Nama titik naik").fill("Loket Tarutung");
-    await page.getByLabel("Alamat").fill("Jl. Sisingamangaraja, Tarutung");
-    await page.getByLabel("Titik peta").fill("2.0167, 98.9667");
+    await isian(page, "Nama titik naik").fill("Loket Tarutung");
+    await isian(page, "Alamat").fill("Jl. Sisingamangaraja, Tarutung");
+    await isian(page, "Titik peta").fill("2.0167, 98.9667");
     await page.getByRole("button", { name: "Simpan kota" }).click();
 
     await tungguPemberitahuan(page, "Kota ditambahkan");
     await expect(page.getByRole("heading", { name: "Tarutung", level: 1 })).toBeVisible();
-    await expect(page.getByText("Loket Tarutung")).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: "Loket Tarutung" })).toBeVisible();
     const baris = await kueri<{ lintang: string }>("SELECT t.lintang::text FROM titik_naik t JOIN kota k ON k.id = t.kota_id WHERE k.nama = 'Tarutung'");
     expect(baris[0]?.lintang).toBe("2.016700");
   });
 
   test("daftar kota bisa dicari dan disaring; keadaannya tersimpan di alamat halaman", async ({ page }) => {
     await page.goto("/admin/kota");
-    await expect(page.getByRole("cell", { name: /Kualanamu/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /Kualanamu/ })).toBeVisible();
 
     await page.getByRole("searchbox", { name: "Cari kota" }).fill("sidik");
     await expect(page).toHaveURL(/q=sidik/);
-    await expect(page.getByRole("cell", { name: /Sidikalang/ })).toBeVisible();
-    await expect(page.getByRole("cell", { name: /Kualanamu/ })).toHaveCount(0);
+    await expect(page.getByRole("row", { name: /Sidikalang/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /Kualanamu/ })).toHaveCount(0);
 
     await page.getByRole("searchbox", { name: "Cari kota" }).fill("tidak-ada-kota-ini");
     await expect(page.getByText("Tidak ada kota yang cocok")).toBeVisible();
@@ -64,7 +64,7 @@ test.describe("O-02 panel admin: kota dan titik naik", () => {
     await dialog.getByRole("button", { name: "Nonaktifkan" }).click();
 
     await tungguPemberitahuan(page, /dinonaktifkan, tidak dihapus/);
-    await expect(page.getByRole("row", { name: /Sidikalang/ }).getByText("Nonaktif")).toBeVisible();
+    await expect(tampak(page.getByRole("row", { name: /Sidikalang/ }), "Nonaktif")).toBeVisible();
     expect(await hitung("SELECT count(*)::int AS n FROM kota WHERE nama = 'Sidikalang' AND NOT aktif")).toBe(1);
 
     await page.getByRole("button", { name: "Aktifkan" }).click();
@@ -86,8 +86,8 @@ test.describe("O-02 panel admin: kota dan titik naik", () => {
 
     await page.getByRole("button", { name: "Tambah titik naik" }).click();
     const form = page.getByRole("dialog");
-    await form.getByLabel("Nama titik naik").fill("Loket Amplas");
-    await form.getByLabel("Alamat").fill("Terminal Amplas, Medan");
+    await isian(form, "Nama titik naik").fill("Loket Amplas");
+    await isian(form, "Alamat").fill("Terminal Amplas, Medan");
     await form.getByRole("button", { name: "Simpan" }).click();
 
     await tungguPemberitahuan(page, "Titik naik Loket Amplas ditambahkan");

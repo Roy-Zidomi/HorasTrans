@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import postgres from "postgres";
 import { hariIniWib, tambahHari } from "@/lib/waktu";
@@ -32,6 +32,23 @@ export function bulanDepan(): { dari: string; sampai: string; jumlahHari: number
   const awalBerikut = b === 12 ? `${t + 1}-01-01` : `${t}-${String(b + 1).padStart(2, "0")}-01`;
   const sampai = tambahHari(awalBerikut, -1);
   return { dari, sampai, jumlahHari: Number(sampai.slice(8)) };
+}
+
+/**
+ * Isian berlabel persis `label` yang sedang tampak.
+ *
+ * Next.js menyimpan halaman yang baru ditinggalkan di DOM dalam keadaan tersembunyi,
+ * jadi pencari label biasa bisa menemukan isian halaman sebelumnya (misalnya kotak
+ * "Cari nomor polisi" saat mencari "Nomor polisi"). Pencari berbasis peran sudah
+ * mengabaikan elemen tersembunyi; pencari label dan teks harus disaring sendiri.
+ */
+export function isian(akar: Page | Locator, label: string): Locator {
+  return akar.getByLabel(label, { exact: true }).filter({ visible: true });
+}
+
+/** Teks yang sedang tampak. */
+export function tampak(akar: Page | Locator, teks: string | RegExp): Locator {
+  return akar.getByText(teks).filter({ visible: true });
 }
 
 /** Pemberitahuan singkat setelah aksi berhasil. */

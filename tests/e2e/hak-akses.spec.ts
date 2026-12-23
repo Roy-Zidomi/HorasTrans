@@ -8,7 +8,7 @@
  * memakai cookie sesi peran lain.
  */
 import { expect, request as buatPermintaan, test, type Page, type Request } from "@playwright/test";
-import { hitung, kueri } from "./bantuan";
+import { hitung, isian, kueri } from "./bantuan";
 import { berkasSesi, BUKAN_ADMIN, URL_DASAR } from "./lingkungan";
 
 const HALAMAN_PANEL = [
@@ -90,8 +90,8 @@ test.describe("O-08 hak akses: halaman panel admin", () => {
     const konteks = await browser.newContext();
     const page = await konteks.newPage();
     await page.goto("/staf/masuk");
-    await page.getByLabel("Email").fill("penumpang@horastrans.test");
-    await page.getByLabel("Kata sandi", { exact: true }).fill("kata-sandi-apa-saja");
+    await isian(page, "Email").fill("penumpang@horastrans.test");
+    await isian(page, "Kata sandi").fill("kata-sandi-apa-saja");
     await page.getByRole("button", { name: "Lanjut" }).click();
 
     await expect(page.getByText("Email atau kata sandi salah.")).toBeVisible();
@@ -112,23 +112,23 @@ test.describe("O-08 hak akses: memanggil endpoint langsung", () => {
     const page = await konteks.newPage();
 
     await page.goto("/admin/kota/baru");
-    await page.getByLabel("Nama kota").fill("Kota Rekaman");
-    await page.getByLabel("Nama titik naik").fill("Loket Rekaman");
-    await page.getByLabel("Alamat").fill("Jl. Rekaman No. 1");
+    await isian(page, "Nama kota").fill("Kota Rekaman");
+    await isian(page, "Nama titik naik").fill("Loket Rekaman");
+    await isian(page, "Alamat").fill("Jl. Rekaman No. 1");
     tambahKota = await rekamAksi(page, () => page.getByRole("button", { name: "Simpan kota" }).click());
     await expect(page.getByRole("heading", { name: "Kota Rekaman", level: 1 })).toBeVisible();
     idKota = Number(page.url().split("/").pop());
 
-    await page.getByLabel("Nama kota").fill("Kota Rekaman Dua");
+    await isian(page, "Nama kota").fill("Kota Rekaman Dua");
     ubahKota = await rekamAksi(page, () => page.getByRole("button", { name: "Simpan nama" }).click());
     await expect(page.getByRole("heading", { name: "Kota Rekaman Dua", level: 1 })).toBeVisible();
 
     await page.getByRole("button", { name: "Tambah titik naik" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Nama titik naik").fill("Loket Kedua");
-    await dialog.getByLabel("Alamat").fill("Jl. Rekaman No. 2");
+    await isian(dialog, "Nama titik naik").fill("Loket Kedua");
+    await isian(dialog, "Alamat").fill("Jl. Rekaman No. 2");
     tambahTitik = await rekamAksi(page, () => dialog.getByRole("button", { name: "Simpan" }).click());
-    await expect(page.getByText("Loket Kedua")).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: "Loket Kedua" })).toBeVisible();
     await konteks.close();
 
     // Pembanding: permintaan yang direkam memang berhasil untuk Admin.

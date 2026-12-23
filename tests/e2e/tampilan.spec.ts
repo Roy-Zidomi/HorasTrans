@@ -7,7 +7,7 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { kueri, tanpaGeserSamping } from "./bantuan";
+import { isian, kueri, tanpaGeserSamping } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
 
 const ATURAN_WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -67,11 +67,11 @@ test.describe("Aksesibilitas WCAG 2.2 AA: halaman publik", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Lompat ke isi" })).toBeFocused();
 
-    await page.getByLabel("Email").fill("siapa@contoh.com");
-    await page.getByLabel("Kata sandi", { exact: true }).fill("salah-salah-salah");
+    await isian(page, "Email").fill("siapa@contoh.com");
+    await isian(page, "Kata sandi").fill("salah-salah-salah");
     await page.getByRole("button", { name: "Lanjut" }).click();
 
-    const sandi = page.getByLabel("Kata sandi", { exact: true });
+    const sandi = isian(page, "Kata sandi");
     await expect(sandi).toHaveAttribute("aria-invalid", "true");
     await expect(sandi).toHaveAccessibleDescription(/Email atau kata sandi salah/);
     await expect(page.locator("html")).toHaveAttribute("lang", "id");
@@ -110,7 +110,7 @@ test.describe("Aksesibilitas WCAG 2.2 AA: panel admin", () => {
   test("status kursi dan status data tidak dibedakan hanya dengan warna", async ({ page }) => {
     await buka(page, "/admin/kota", "Kota dan titik naik");
     // Status selalu berupa teks; ikon hanya pelengkap.
-    await expect(page.getByRole("row", { name: /Medan/ }).getByText("Aktif", { exact: true })).toBeVisible();
+    await expect(page.getByRole("row", { name: /Medan/ }).getByText("Aktif", { exact: true }).filter({ visible: true })).toBeVisible();
 
     const [denah] = await kueri<{ id: number }>("SELECT min(id) AS id FROM denah_kursi");
     await page.goto(`/admin/denah/${denah!.id}`);

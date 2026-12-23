@@ -90,7 +90,7 @@ export function FormDaftarTotp({ qr, rahasia }: { qr: string; rahasia: string })
             Pakai salah satu kode ini bila ponsel hilang atau rusak. Tiap kode berlaku sekali, dan daftar ini tidak ditampilkan lagi.
           </p>
         </div>
-        <ul className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-kartu border border-garis bg-permukaan p-4 font-mono text-sm">
+        <ul data-uji="kode-pemulihan" className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-kartu border border-garis bg-permukaan p-4 font-mono text-sm">
           {kode.map((k) => (
             <li key={k}>{k}</li>
           ))}
@@ -147,7 +147,7 @@ export function FormDaftarTotp({ qr, rahasia }: { qr: string; rahasia: string })
           <img src={qr} alt="Kode QR untuk aplikasi autentikator" width={168} height={168} className="mt-3 rounded-kontrol border border-garis bg-white p-2" />
           <span className="mt-3 block">
             Tidak bisa memindai? Ketik kunci ini di aplikasi:
-            <span className="mt-1 block font-mono text-sm break-all text-tinta select-all">{rahasia}</span>
+            <span data-uji="rahasia-totp" className="mt-1 block font-mono text-sm break-all text-tinta select-all">{rahasia}</span>
           </span>
         </li>
         <li>Masukkan 6 angka yang muncul di aplikasi</li>

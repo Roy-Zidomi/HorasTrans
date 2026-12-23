@@ -56,12 +56,12 @@ export function Dialog({
         if (e.target === ref.current) onTutup();
       }}
       className={gabung(
-        "m-auto w-[calc(100vw-2rem)] rounded-panel border border-garis bg-permukaan p-0 shadow-apung",
+        "m-auto max-h-[calc(100dvh-4rem)] w-[calc(100vw-2rem)] overflow-y-auto rounded-panel border border-garis bg-permukaan p-0 shadow-apung",
         lebar === "lebar" ? "max-w-2xl" : "max-w-md",
       )}
     >
       {terbuka && (
-        <div className="flex max-h-[calc(100dvh-4rem)] flex-col">
+        <div className="flex flex-col">
           <div className="flex items-start justify-between gap-4 px-5 pt-5 md:px-6">
             <div className="flex flex-col gap-1">
               <h2 id={idJudul} className="text-base font-medium text-tinta">
@@ -82,7 +82,7 @@ export function Dialog({
               <X size={18} strokeWidth={1.75} aria-hidden />
             </button>
           </div>
-          {children && <div className="overflow-y-auto px-5 pt-4 md:px-6">{children}</div>}
+          {children && <div className="px-5 pt-4 md:px-6">{children}</div>}
           {kaki && <div className="flex flex-col-reverse gap-2 px-5 pt-5 pb-5 sm:flex-row sm:justify-end md:px-6">{kaki}</div>}
           {!kaki && <div className="h-5" />}
         </div>

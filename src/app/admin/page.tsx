@@ -29,16 +29,16 @@ async function Isi() {
     <>
       <p className="-mt-4 text-tinta-kedua">{formatTanggalPanjang(hariIni)}</p>
 
-      <dl className="grid grid-cols-2 overflow-hidden rounded-kartu border border-garis bg-permukaan md:grid-cols-4">
+      <ul aria-label="Data aktif" className="grid grid-cols-2 overflow-hidden rounded-kartu border border-garis bg-permukaan md:grid-cols-4">
         {ANGKA.map((a, i) => (
-          <div key={a.kunci} className={gabung("border-garis", i % 2 === 1 && "border-l", i >= 2 && "border-t md:border-t-0", i === 2 && "md:border-l")}>
+          <li key={a.kunci} className={gabung("border-garis", i % 2 === 1 && "border-l", i >= 2 && "border-t md:border-t-0", i === 2 && "md:border-l")}>
             <Link href={a.href} className="flex flex-col gap-1 px-5 py-4 transition-colors duration-150 ease-keluar hover:bg-timbul/60">
-              <dt className="text-sm text-tinta-kedua">{a.label}</dt>
-              <dd className="font-mono text-angka font-medium text-tinta">{r.hitung[a.kunci]}</dd>
+              <span className="text-sm text-tinta-kedua">{a.label}</span>
+              <span className="font-mono text-angka font-medium text-tinta">{r.hitung[a.kunci]}</span>
             </Link>
-          </div>
+          </li>
         ))}
-      </dl>
+      </ul>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         {/* Papan keberangkatan: bagian yang paling sering dilihat */}

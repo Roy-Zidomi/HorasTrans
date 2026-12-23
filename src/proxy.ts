@@ -9,7 +9,7 @@ const COOKIE_SESI = ["authjs.session-token", "__Secure-authjs.session-token"];
  */
 export function proxy(permintaan: NextRequest) {
   const { pathname, search } = permintaan.nextUrl;
-  if (pathname.startsWith("/staf/masuk")) return NextResponse.next();
+  if (pathname.startsWith("/staf/masuk") || pathname === "/staf/tanpa-akses") return NextResponse.next();
   const adaSesi = COOKIE_SESI.some((nama) => permintaan.cookies.has(nama));
   if (adaSesi) return NextResponse.next();
 

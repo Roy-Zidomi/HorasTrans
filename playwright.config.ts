@@ -22,6 +22,7 @@ export default defineConfig({
     locale: "id-ID",
     timezoneId: "Asia/Jakarta",
     viewport: { width: 1280, height: 800 },
+    testIdAttribute: "data-uji",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

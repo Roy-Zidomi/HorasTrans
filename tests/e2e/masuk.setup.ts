@@ -4,7 +4,7 @@
  */
 import { expect, test as siapkan } from "@playwright/test";
 import { kodeTotp } from "@/server/auth/totp";
-import { bacaAkun } from "./bantuan";
+import { bacaAkun, isian } from "./bantuan";
 import { berkasSesi, PERAN_STAF } from "./lingkungan";
 
 for (const peran of PERAN_STAF) {
@@ -12,14 +12,14 @@ for (const peran of PERAN_STAF) {
     const akun = bacaAkun()[peran];
 
     await page.goto("/staf/masuk");
-    await page.getByLabel("Email").fill(akun.email);
-    await page.getByLabel("Kata sandi", { exact: true }).fill(akun.sandi);
+    await isian(page, "Email").fill(akun.email);
+    await isian(page, "Kata sandi").fill(akun.sandi);
     await page.getByRole("button", { name: "Lanjut" }).click();
 
     // Kata sandi benar belum cukup: halaman berikutnya meminta kode dari ponsel.
     await expect(page.getByRole("heading", { name: "Masukkan kode verifikasi" })).toBeVisible();
     await expect(page).toHaveURL(/\/staf\/masuk\/verifikasi/);
-    await page.getByLabel("Kode verifikasi").fill(kodeTotp(akun.rahasia));
+    await isian(page, "Kode verifikasi").fill(kodeTotp(akun.rahasia));
     await page.getByRole("button", { name: "Masuk" }).click();
 
     if (peran === "admin") {

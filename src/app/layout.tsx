@@ -19,7 +19,7 @@ const plexMono = IBM_Plex_Mono({
 
 export const metadata: Metadata = {
   title: { default: NAMA_PO, template: `%s · ${NAMA_PO}` },
-  description: `Tiket bus ${NAMA_PO}: Kualanamu, Medan, Sidikalang, dan Dolok Sanggul.`,
+  description: `Pemesanan tiket bus ${NAMA_PO}.`,
 };
 
 export const viewport: Viewport = {
