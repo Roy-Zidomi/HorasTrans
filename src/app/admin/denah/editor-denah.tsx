@@ -116,6 +116,7 @@ function IsiEditorDenah({ awal, terkunci = false, tiketAktif = 0 }: { awal?: Den
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]"

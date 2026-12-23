@@ -125,6 +125,7 @@ function IsiTarifBaru({ kota, kelas, hariIni, batas }: PropsBaru) {
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex max-w-2xl flex-col gap-6"
@@ -250,6 +251,7 @@ function IsiTarifUbah({ tarif, batas }: PropsUbah) {
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex max-w-2xl flex-col gap-6"

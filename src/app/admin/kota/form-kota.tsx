@@ -56,6 +56,7 @@ function IsiFormKotaBaru() {
   });
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex max-w-2xl flex-col gap-6"
@@ -95,6 +96,7 @@ export function FormNamaKota({ id, nama }: { id: number; nama: string }) {
   });
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-4"
@@ -146,6 +148,7 @@ export function TombolTitikNaik({ kotaId, namaKota, titik }: { kotaId: number; n
       )}
       <Dialog terbuka={terbuka} onTutup={tutup} judul={titik ? `Ubah ${titik.nama}` : `Titik naik baru di ${namaKota}`}>
         <form
+          method="post"
           ref={refForm}
           noValidate
           className="flex flex-col gap-5 pb-5"

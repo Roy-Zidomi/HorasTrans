@@ -119,6 +119,7 @@ function IsiAkunBaru({ peran: pilihanPeran, kota }: { peran: PeranPilihan[]; kot
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex max-w-2xl flex-col gap-6"
@@ -189,6 +190,7 @@ function IsiUbahAkun({ akun, peran: pilihanPeran, kota }: { akun: AkunUntukForm;
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-5"

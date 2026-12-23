@@ -33,6 +33,7 @@ export function FormAkun({ mode, kembali, google, sandiMin, galatAwal }: { mode:
         </Catatan>
       )}
       <form
+        method="post"
         ref={refForm}
         noValidate
         className="flex flex-col gap-5"

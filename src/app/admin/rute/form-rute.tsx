@@ -112,6 +112,7 @@ function IsiFormRute({ kota, awal, dampak }: { kota: KotaPilihan[]; awal?: RuteA
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"

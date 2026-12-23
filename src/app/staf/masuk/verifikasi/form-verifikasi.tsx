@@ -44,6 +44,7 @@ export function FormGantiSandi() {
   const { kirim, tunda, galat, pesan, refForm } = useKirim(aksiGantiSandiAwal, { onBerhasil: () => router.refresh() });
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-5"
@@ -130,6 +131,7 @@ export function FormDaftarTotp({ qr, rahasia }: { qr: string; rahasia: string })
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-5"
@@ -167,6 +169,7 @@ export function FormKode() {
   const { kirim, tunda, galat, pesan, refForm } = useKirim(aksiVerifikasi, { onBerhasil: (d) => pindah(d.tujuan) });
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-5"

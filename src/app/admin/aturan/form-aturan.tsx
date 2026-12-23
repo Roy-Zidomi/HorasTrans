@@ -167,6 +167,7 @@ function IsiFormAturan({ awal, khusus, kota }: { awal: AngkaAturan; khusus: Khus
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-6"

@@ -20,6 +20,7 @@ export function FormMasuk() {
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-5"

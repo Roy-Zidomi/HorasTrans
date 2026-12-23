@@ -50,6 +50,7 @@ export function TombolKelas({ kelas }: { kelas?: { id: number; nama: string } })
       )}
       <Dialog terbuka={terbuka} onTutup={tutup} judul={kelas ? `Ganti nama kelas ${kelas.nama}` : "Kelas bus baru"}>
         <form
+          method="post"
           ref={refForm}
           noValidate
           className="flex flex-col gap-5 pb-5"

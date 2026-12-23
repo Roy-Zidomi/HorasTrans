@@ -188,6 +188,7 @@ function IsiFormJadwal({ rute, bus, awal, hariIni }: { rute: RutePilihan[]; bus:
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"

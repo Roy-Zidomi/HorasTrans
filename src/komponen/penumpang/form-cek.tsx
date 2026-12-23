@@ -18,6 +18,7 @@ export function FormCek({ kodeAwal = "" }: { kodeAwal?: string }) {
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-5"

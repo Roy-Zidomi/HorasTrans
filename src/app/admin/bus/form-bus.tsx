@@ -46,6 +46,7 @@ function IsiFormBus({ kelas, denah, awal }: Props) {
 
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex max-w-2xl flex-col gap-6"
