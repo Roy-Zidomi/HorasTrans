@@ -68,6 +68,23 @@ export async function tungguPemberitahuan(page: Page, teks: string | RegExp): Pr
   await expect(page.getByRole("status").filter({ hasText: teks }).first()).toBeVisible();
 }
 
+/**
+ * Menjalankan pemeriksaan pada tampilan akhir halaman, tanpa animasi masuk. Di tengah animasi
+ * teks masih setengah tembus pandang, dan bagian halaman yang datang menyusul memulai animasinya
+ * sendiri, sehingga pemeriksaan kontras bisa menilai keadaan yang hanya ada sepersekian detik.
+ * Dengan prefers-reduced-motion, gaya di globals.css membuat tiap animasi langsung berada di
+ * keadaan akhirnya; warna dan tata letak akhirnya sama.
+ */
+export async function padaTampilanAkhir<T>(page: Page, periksa: () => Promise<T>): Promise<T> {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  try {
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))).then(() => undefined));
+    return await periksa();
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
+}
+
 /** Lebar isi halaman tidak boleh melebihi layar: tidak ada geser ke samping di ponsel. */
 export async function tanpaGeserSamping(page: Page): Promise<void> {
   const lebih = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

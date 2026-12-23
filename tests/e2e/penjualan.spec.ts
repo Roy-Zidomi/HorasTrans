@@ -8,7 +8,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { hariIniWib, tambahHari } from "@/lib/waktu";
-import { hitung, isian, kueri, tampak, tanpaGeserSamping, tungguPemberitahuan } from "./bantuan";
+import { hitung, isian, kueri, padaTampilanAkhir, tampak, tanpaGeserSamping, tungguPemberitahuan } from "./bantuan";
 import { test } from "./uji";
 
 const PONSEL = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true } as const;
@@ -23,7 +23,7 @@ const ATURAN_WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 /** Aksesibilitas dan lebar halaman pada keadaan yang sedang tampil. */
 async function periksaTampilan(page: Page, nama: string): Promise<void> {
   await expect(page.getByText(/^Memuat/).filter({ visible: true })).toHaveCount(0);
-  const hasil = await new AxeBuilder({ page }).withTags(ATURAN_WCAG).analyze();
+  const hasil = await padaTampilanAkhir(page, () => new AxeBuilder({ page }).withTags(ATURAN_WCAG).analyze());
   expect(
     hasil.violations.map((v) => `${v.id} (${v.nodes.length} elemen): ${v.help}. Contoh: ${v.nodes[0]?.target.join(" ")}`),
     `pelanggaran axe di ${nama}`,

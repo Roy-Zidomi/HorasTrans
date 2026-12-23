@@ -7,7 +7,7 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
-import { isian, kueri, tanpaGeserSamping } from "./bantuan";
+import { isian, kueri, padaTampilanAkhir, tanpaGeserSamping } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
 import { test } from "./uji";
 
@@ -46,7 +46,7 @@ async function buka(page: Page, jalur: string, judul: string): Promise<void> {
 }
 
 async function pelanggaran(page: Page): Promise<string[]> {
-  const hasil = await new AxeBuilder({ page }).withTags(ATURAN_WCAG).analyze();
+  const hasil = await padaTampilanAkhir(page, () => new AxeBuilder({ page }).withTags(ATURAN_WCAG).analyze());
   return hasil.violations.map((v) => `${v.id} (${v.nodes.length} elemen): ${v.help}. Contoh: ${v.nodes[0]?.target.join(" ")}`);
 }
 
@@ -146,7 +146,9 @@ test.describe("Tampilan ponsel 360 px", () => {
   });
 
   test("halaman masuk dan beranda muat di layar 360 px", async ({ browser }) => {
-    const konteks = await browser.newContext({ viewport: { width: 360, height: 760 } });
+    // Konteks buatan sendiri pun mewarisi sesi admin dari test.use di atas. Halaman masuk harus
+    // dilihat sebagai pengunjung; dengan sesi admin, halaman itu mengalihkan ke panel.
+    const konteks = await browser.newContext({ viewport: { width: 360, height: 760 }, storageState: { cookies: [], origins: [] } });
     const page = await konteks.newPage();
     for (const jalur of ["/", "/staf/masuk"]) {
       await page.goto(jalur);
