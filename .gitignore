@@ -25,6 +25,3 @@ next-env.d.ts
 *.pem
 npm-debug.log*
 .vercel
-
-# alat bantu dan tangkapan layar lokal
-/.lokal/
