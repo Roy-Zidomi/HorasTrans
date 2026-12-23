@@ -603,4 +603,50 @@ test.describe("Kursi yang diperebutkan dan konfirmasi pembayaran", () => {
       await lain.close();
     }
   });
+
+  test("P-01 (kecepatan): hasil pencarian tampil di bawah 2 detik pada jaringan 4G lambat tiruan", async ({ page, browser, browserName }) => {
+    test.skip(browserName !== "chromium", "Peniruan jaringan memakai protokol DevTools milik Chromium.");
+
+    /** Jaringan 4G lambat: latensi 150 ms, unduh 1,6 Mbps, unggah 750 kbps. */
+    const LATENSI_MS = 150;
+    async function perlambat(halaman: Page): Promise<void> {
+      const cdp = await halaman.context().newCDPSession(halaman);
+      await cdp.send("Network.enable");
+      await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: LATENSI_MS, downloadThroughput: 200_000, uploadThroughput: 93_750 });
+    }
+    const hasilPertama = (halaman: Page) => halaman.getByRole("link", { name: /^Pilih kursi untuk berangkat/ }).first();
+
+    // 1. Dari beranda: form sudah terisi, penumpang menekan "Cari jadwal".
+    await page.goto("/");
+    await tungguHidup(isian(page, "Dari"));
+    await isian(page, "Dari").selectOption({ label: "Medan" });
+    await isian(page, "Ke").selectOption({ label: "Sidikalang" });
+    await isian(page, "Tanggal berangkat").fill(TANGGAL);
+    await perlambat(page);
+    const mulaiCari = Date.now();
+    await page.getByRole("button", { name: "Cari jadwal" }).click();
+    await hasilPertama(page).waitFor();
+    const dariBeranda = Date.now() - mulaiCari;
+
+    // 2. Alamat hasil pencarian dibuka langsung di peramban yang belum pernah memuat situs ini.
+    const alamat = page.url();
+    const lain = await kontekBaru(browser);
+    let bukaLangsung: number;
+    try {
+      const halaman = await lain.newPage();
+      await perlambat(halaman);
+      const mulaiBuka = Date.now();
+      await halaman.goto(alamat, { waitUntil: "commit" });
+      await hasilPertama(halaman).waitFor();
+      bukaLangsung = Date.now() - mulaiBuka;
+    } finally {
+      await lain.close();
+    }
+
+    console.info(`[kecepatan] hasil pencarian pada jaringan 4G lambat tiruan: ${dariBeranda} ms dari beranda, ${bukaLangsung} ms dibuka langsung`);
+    // Peniruan jaringan benar-benar aktif: tidak ada jawaban yang datang lebih cepat dari latensinya.
+    expect(Math.min(dariBeranda, bukaLangsung)).toBeGreaterThanOrEqual(LATENSI_MS);
+    expect(dariBeranda).toBeLessThan(2000);
+    expect(bukaLangsung).toBeLessThan(2000);
+  });
 });
