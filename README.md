@@ -97,7 +97,7 @@ npm run lint
 
 Tes integrasi, end-to-end, dan uji beban memerlukan `npm run db:up`. Semuanya membuat ulang basis datanya sendiri dan tidak menyentuh basis data kerja. Sebelum `test:e2e` pertama kali: `npx playwright install chromium`. `test:e2e` dan `uji:beban` sama-sama menjalankan `next build`, jadi jangan dijalankan bersamaan, dan hentikan dulu `npm run start` yang sedang berjalan.
 
-Tes end-to-end ditutup dengan pemeriksaan log server (`tests/e2e/.server.log`): galat yang tidak terlihat dari peramban, misalnya galat prerender Next.js, ikut menggagalkan tes.
+Tes end-to-end ditutup dengan pemeriksaan log server (`tests/e2e/.server.log`): galat yang tidak terlihat dari peramban, misalnya galat prerender Next.js, ikut menggagalkan tes. Galat di konsol peramban dan galat halaman yang tidak ditangkap juga menggagalkan tes (`tests/e2e/uji.ts`).
 
 Nama tes memuat ID kebutuhan PRD (misalnya `P-03`, `O-02`, `O-08`) atau nomor aturan (`Aturan 1` sampai `Aturan 12`).
 
