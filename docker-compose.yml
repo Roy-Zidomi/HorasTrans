@@ -1,0 +1,24 @@
+# PostgreSQL lokal untuk pengembangan dan tes. Bukan untuk produksi.
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: horastrans
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-horastrans_lokal}
+      POSTGRES_DB: horastrans
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      # Hanya terbuka untuk mesin ini.
+      - "127.0.0.1:${DB_PORT:-54329}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U horastrans -d horastrans"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
