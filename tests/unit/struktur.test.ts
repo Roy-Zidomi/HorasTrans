@@ -1,7 +1,8 @@
 /**
  * O-08 dan Aturan 11: penjaga struktur. Tes ini membaca kode sumber dan gagal bila ada
  * halaman panel tanpa pemeriksaan izin, server action yang tidak lewat pembungkus,
- * atau halaman yang menyentuh basis data secara langsung.
+ * halaman yang menyentuh basis data secara langsung, layanan pesanan yang lupa memeriksa
+ * pemiliknya, atau jalan baru menuju penerbitan tiket (Aturan 3).
  *
  * Ini bukan pengganti tes perilaku (tests/integrasi/hak-akses.test.ts dan
  * tests/e2e/hak-akses.spec.ts); ini mencegah halaman baru lupa dijaga.
@@ -88,5 +89,67 @@ describe("O-08 struktur: tidak ada jalan pintas di sekitar pemeriksaan izin", ()
     const klien = semua.filter((f) => readFileSync(f, "utf8").startsWith('"use client"'));
     const pelanggar = klien.filter((f) => /process\.env\.(AUTH_SECRET|KUNCI_ENKRIPSI|DATABASE_URL)|@\/server\/auth\/(sandi|enkripsi|masuk)"/.test(readFileSync(f, "utf8"))).map(relatif);
     expect(pelanggar).toEqual([]);
+  });
+});
+
+/** Fungsi layanan yang diekspor, dipecah menjadi nama, tanda tangan, dan baris pertama badannya. */
+function fungsiLayanan(): { berkas: string; nama: string; tanda: string; barisPertama: string }[] {
+  const layanan = semua.filter((f) => /server[\\/]layanan[\\/]\w+\.ts$/.test(f));
+  return layanan.flatMap((f) =>
+    readFileSync(f, "utf8")
+      .split(/^export async function /m)
+      .slice(1)
+      .map((bagian) => {
+        const baris = bagian.split("\n");
+        const akhirTanda = baris.findIndex((b) => /\): Promise<.*> \{$/.test(b));
+        return {
+          berkas: relatif(f),
+          nama: bagian.slice(0, bagian.indexOf("(")),
+          tanda: baris.slice(0, akhirTanda + 1).join("\n"),
+          barisPertama: baris[akhirTanda + 1]?.trim() ?? "",
+        };
+      }),
+  );
+}
+
+describe("Aturan 3, 9, dan 11 struktur: pesanan hanya dibuka pemiliknya, tiket hanya terbit dari kabar gateway", () => {
+  it("Aturan 11: setiap server action pesanan lewat pembungkus jalankanAksiPemesan", () => {
+    const isi = readFileSync(path.join(AKAR, "app/(penumpang)/aksi.ts"), "utf8");
+    expect(isi.startsWith('"use server";')).toBe(true);
+    const fungsi = isi.split(/^export async function /m).slice(1);
+    expect(fungsi.length).toBeGreaterThanOrEqual(6);
+    for (const badan of fungsi) {
+      const nama = badan.slice(0, badan.indexOf("("));
+      expect(badan, nama).toMatch(/^\w+\([^)]*\): Promise<HasilAksi<.*> \{\n  return jalankanAksiPemesan\(/);
+    }
+
+    // Server action lain di alur penumpang (masuk akun, simulator gateway) tidak boleh menyentuh pesanan.
+    const lain = semua.filter((f) => /app[\\/]\(penumpang\)[\\/].+[\\/]aksi\.ts$/.test(f));
+    expect(lain.length).toBeGreaterThanOrEqual(2);
+    const pelanggar = lain.filter((f) => /@\/server\/layanan\/(pesanan|pembayaran|pengiriman|rincian)"/.test(readFileSync(f, "utf8"))).map(relatif);
+    expect(pelanggar).toEqual([]);
+  });
+
+  it("Aturan 9 dan 11: setiap fungsi layanan yang menerima kode booking dari pemesan memeriksa aksesnya lebih dulu", () => {
+    const penerima = fungsiLayanan().filter((f) => /\bpemesan: Pemesan, kode: unknown\b/.test(f.tanda) && f.nama !== "wajibAksesPesanan");
+    expect(penerima.map((f) => f.nama).sort()).toEqual(["ambilPesanan", "batalkanPesanan", "kirimUlangTiket", "mulaiPembayaran", "periksaPembayaran", "pratinjauBatal"]);
+
+    const tanpaPeriksa = penerima.filter((f) => !/^(const \w+ = )?await wajibAksesPesanan\(pemesan, kode\);$/.test(f.barisPertama)).map((f) => `${f.berkas}: ${f.nama}`);
+    expect(tanpaPeriksa).toEqual([]);
+  });
+
+  it("Aturan 3: status tiket terjual hanya ditulis layanan pembayaran, dan pintunya tidak bisa dipanggil dari halaman", () => {
+    const baca = (f: string) => readFileSync(f, "utf8");
+    // Satu-satunya tempat tiket menjadi terjual.
+    expect(semua.filter((f) => /status: "terjual"/.test(baca(f))).map(relatif)).toEqual(["server/layanan/pembayaran.ts"]);
+    // Satu-satunya pintu ke sana, dan hanya layanan yang memanggilnya: webhook bertanda tangan atau cek status ke gateway.
+    expect(semua.filter((f) => /\bprosesKabar\(/.test(baca(f))).map(relatif).sort()).toEqual(["server/layanan/pembayaran.ts", "server/layanan/pesanan.ts"]);
+    // Halaman, komponen, server action, dan route handler tidak mengimpor adapter pembayaran secara langsung.
+    const pelanggar = semua.filter((f) => /[\\/](app|komponen)[\\/]/.test(f) && /@\/server\/adapter\/(?!jenis")/.test(baca(f))).map(relatif);
+    expect(pelanggar).toEqual([]);
+    // Route webhook hanya meneruskan badan mentah dan kepala permintaan ke layanan yang memverifikasi tanda tangannya.
+    const webhook = baca(path.join(AKAR, "app/api/webhook/pembayaran/[penyedia]/route.ts"));
+    expect(webhook).toMatch(/await terimaNotifikasi\(penyedia, badan, permintaan\.headers\)/);
+    expect(webhook).not.toMatch(/cookies\(|ambilAktor|ambilPemesan/);
   });
 });
