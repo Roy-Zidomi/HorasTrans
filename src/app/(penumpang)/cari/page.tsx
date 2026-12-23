@@ -1,5 +1,6 @@
 import { CalendarX, Check, ChevronLeft, ChevronRight, SearchX } from "lucide-react";
 import type { Metadata } from "next";
+import { io } from "next/cache";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PasanganKota } from "@/komponen/merek/garis-rute";
@@ -190,6 +191,8 @@ function KartuJadwal({ j, hasil }: { j: PilihanPerjalanan; hasil: HasilCari }) {
 
 async function Hasil({ searchParams }: Pick<PageProps<"/cari">, "searchParams">) {
   const p = bacaCari(await searchParams);
+  // Hari ini dan sisa kursi bergantung pada jam: io() menahan bagian ini di luar prerender, termasuk prerender untuk prefetch.
+  await io();
   const hariIni = hariIniWib();
   const { kota, pasangan } = await pilihanPencarian();
   const form = <FormCari kota={kota} pasangan={pasangan} hariIni={hariIni} awal={p} />;

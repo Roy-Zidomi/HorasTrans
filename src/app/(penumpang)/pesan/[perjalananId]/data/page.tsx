@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
+import { io } from "next/cache";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -21,6 +22,8 @@ async function Isi({ params, searchParams }: PageProps<"/pesan/[perjalananId]/da
   const id = idDari(perjalananId);
   const ruas = bacaRuas(sp);
   if (!id || !ruas) notFound();
+  // Status jual dan harga bergantung pada jam: io() menahan bagian ini di luar prerender, termasuk prerender untuk prefetch.
+  await io();
   const r = await rincianRuas({ perjalananId: id, urutanNaik: ruas.naik, urutanTurun: ruas.turun });
   if (!r) notFound();
 
