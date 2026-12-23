@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { Catatan } from "@/komponen/ui/status";
 import { kelasTombol, TautanTombol } from "@/komponen/ui/tombol";
-import { alamatData } from "@/lib/alur";
+import { alamatData, alamatKursi } from "@/lib/alur";
 import { gabung } from "@/lib/kelas";
 import { MAKS_PENUMPANG } from "@/lib/penjualan";
 import { formatRupiah } from "@/lib/uang";
@@ -120,6 +120,13 @@ export function PilihKursi({
     if (aktif.length >= MAKS_PENUMPANG) return setPenuh(true);
     setDipilih([...aktif, nomor]);
   }
+
+  // Pilihan ikut tertulis di alamat halaman, jadi tetap ada setelah penumpang masuk akun dari halaman
+  // ini atau memuat ulang (P-04). Next.js meneruskan perubahan ini ke tautan "Masuk" di kepala halaman.
+  const alamatKini = alamatKursi(perjalananId, { naik, turun, penumpang: anjuran, kursi: aktif, tn, tt });
+  useEffect(() => {
+    if (`${window.location.pathname}${window.location.search}` !== alamatKini) window.history.replaceState(null, "", alamatKini);
+  }, [alamatKini]);
 
   const siap = aktif.length > 0 && tn !== null && tt !== null;
   const kurang = aktif.length === 0 ? "Pilih kursi dulu" : tn === null ? `Pilih titik naik di ${kotaNaik}` : tt === null ? `Pilih titik turun di ${kotaTurun}` : null;
