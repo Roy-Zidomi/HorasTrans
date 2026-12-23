@@ -27,6 +27,7 @@ import { akunPenumpang, wajibAksesPesanan, type BuktiAkses, type Pemesan } from 
 import { prosesKabar } from "./pembayaran";
 import { muatRincian, type RincianPesanan } from "./rincian";
 import { aturanJual, jamBasisData, kunciPemesan, kunciPerjalanan, kursiBentrok, kursiDipegang, lepasKunciPerjalanan, muatRuas } from "./ruas";
+import { tautanCocok, uraiTautan } from "../tiket/tautan";
 import { tarifBerlaku } from "./tarif";
 
 // ---------------------------------------------------------------------------
@@ -406,6 +407,29 @@ export async function bukaPesananTamu(masukan: unknown, konteks: { ip: string | 
   }
   await hapusJatah(db, kunciKode);
   return { kode: p.kodeBooking, versi: p.versiAkses };
+}
+
+/**
+ * Tautan tiket dari email, WhatsApp, atau SMS (/t/<KODE>-<tanda>). Tandanya HMAC 128 bit atas kode
+ * booking dan versi akses, jadi tidak bisa ditebak dan tidak butuh batas percobaan.
+ * Null bila tautan rusak, palsu, atau sudah dimatikan dengan menaikkan versi akses.
+ */
+export async function bukaDenganTautan(token: unknown): Promise<BuktiAkses | null> {
+  const terurai = typeof token === "string" ? uraiTautan(token) : null;
+  if (!terurai) return null;
+  const [p] = await db.select({ kode: pesanan.kodeBooking, versi: pesanan.versiAkses }).from(pesanan).where(eq(pesanan.kodeBooking, terurai.kode));
+  if (!p || !tautanCocok(p.kode, p.versi, terurai.tanda)) return null;
+  return { kode: p.kode, versi: p.versi };
+}
+
+export type ProfilPemesan = { nama: string; email: string; telepon: string | null };
+
+/** P-04: data profil akun penumpang yang sedang masuk, untuk mengisi data pemesan. Null untuk tamu dan staf. */
+export async function profilPemesan(pemesan: Pemesan): Promise<ProfilPemesan | null> {
+  const akun = akunPenumpang(pemesan);
+  if (!akun) return null;
+  const [profil] = await db.select({ nama: pengguna.nama, email: pengguna.email, telepon: pengguna.telepon }).from(pengguna).where(eq(pengguna.id, akun.id));
+  return profil ?? null;
 }
 
 // ---------------------------------------------------------------------------
