@@ -1,0 +1,229 @@
+/**
+ * Aturan 1 (PRD "Penjualan per ruas", P-03, O-03): satu kursi tidak boleh terjual
+ * ke dua orang pada ruas yang tumpang tindih, dan penolakannya datang dari
+ * PostgreSQL (exclusion constraint), bukan dari kode aplikasi.
+ *
+ * Semua tes menulis langsung ke tabel `tiket` tanpa lewat layanan aplikasi.
+ */
+import { eq } from "drizzle-orm";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { buatKoneksi, db, KODE_PG, sebagaiGalatPg } from "@/db/klien";
+import { tiket, type StatusTiket } from "@/db/skema";
+import { buatDataDasar, buatPerjalanan, kosongkan, URUTAN, type DataDasar } from "./bantuan";
+
+const BATASAN = "tiket_kursi_ruas_tidak_tumpang_tindih";
+
+type Kota = keyof typeof URUTAN;
+
+let dasar: DataDasar;
+let perjalananId: number;
+
+function isi(kursi: string, naik: Kota, turun: Kota, status: StatusTiket = "terjual", idPerjalanan = perjalananId) {
+  return db
+    .insert(tiket)
+    .values({ perjalananId: idPerjalanan, nomorKursi: kursi, urutanNaik: URUTAN[naik], urutanTurun: URUTAN[turun], status })
+    .returning({ id: tiket.id });
+}
+
+/** Menjalankan aksi dan mengembalikan galat PostgreSQL yang dilemparnya. */
+async function galatDari(aksi: () => PromiseLike<unknown>) {
+  try {
+    await aksi();
+  } catch (e) {
+    return sebagaiGalatPg(e);
+  }
+  return null;
+}
+
+beforeAll(async () => {
+  await kosongkan();
+  dasar = await buatDataDasar();
+});
+
+beforeEach(async () => {
+  await db.delete(tiket);
+  ({ perjalananId } = await buatPerjalanan(dasar, { tanggal: tanggalBerikut() }));
+});
+
+let hariKe = 0;
+function tanggalBerikut(): string {
+  hariKe += 1;
+  return `2027-01-${String(hariKe).padStart(2, "0")}`;
+}
+
+describe("P-03/O-03 kursi per ruas: exclusion constraint di PostgreSQL", () => {
+  it("P-03: 5A Medan-Sidikalang dan 5A Sidikalang-Dolok Sanggul pada perjalanan yang sama diterima", async () => {
+    await isi("5A", "Medan", "Sidikalang");
+    await isi("5A", "Sidikalang", "Dolok Sanggul");
+
+    const baris = await db.select().from(tiket).where(eq(tiket.perjalananId, perjalananId));
+    expect(baris).toHaveLength(2);
+    expect(baris.map((b) => b.ruas).sort()).toEqual(["[1,2)", "[2,3)"]);
+  });
+
+  it("P-03: 5A Medan-Dolok Sanggul ditolak basis data bila Medan-Sidikalang sudah terisi", async () => {
+    await isi("5A", "Medan", "Sidikalang");
+
+    const galat = await galatDari(() => isi("5A", "Medan", "Dolok Sanggul"));
+
+    expect(galat?.code).toBe(KODE_PG.eksklusiDilanggar);
+    expect(galat?.constraint_name).toBe(BATASAN);
+  });
+
+  it("P-03: 5A Medan-Dolok Sanggul ditolak basis data bila Sidikalang-Dolok Sanggul sudah terisi", async () => {
+    await isi("5A", "Sidikalang", "Dolok Sanggul");
+
+    const galat = await galatDari(() => isi("5A", "Medan", "Dolok Sanggul"));
+
+    expect(galat?.code).toBe(KODE_PG.eksklusiDilanggar);
+    expect(galat?.constraint_name).toBe(BATASAN);
+  });
+
+  it("P-03: bila 5A sudah terjual Medan-Dolok Sanggul, kedua ruas di dalamnya tertutup", async () => {
+    await isi("5A", "Medan", "Dolok Sanggul");
+
+    const pertama = await galatDari(() => isi("5A", "Medan", "Sidikalang"));
+    const kedua = await galatDari(() => isi("5A", "Sidikalang", "Dolok Sanggul"));
+
+    expect(pertama?.constraint_name).toBe(BATASAN);
+    expect(kedua?.constraint_name).toBe(BATASAN);
+    // Ruas sebelum Medan tidak tersentuh.
+    await expect(isi("5A", "Kualanamu", "Medan")).resolves.toHaveLength(1);
+  });
+
+  it("P-03: kursi yang masih terkunci (belum dibayar) juga menutup ruasnya", async () => {
+    await isi("5A", "Medan", "Sidikalang", "terkunci");
+
+    const terkunciLagi = await galatDari(() => isi("5A", "Medan", "Sidikalang", "terkunci"));
+    const terjual = await galatDari(() => isi("5A", "Kualanamu", "Dolok Sanggul", "terjual"));
+
+    expect(terkunciLagi?.constraint_name).toBe(BATASAN);
+    expect(terjual?.constraint_name).toBe(BATASAN);
+  });
+
+  it("P-03: kunci kedaluwarsa dan tiket dibatalkan tidak menahan kursi", async () => {
+    await isi("5A", "Medan", "Dolok Sanggul", "kedaluwarsa");
+    await isi("5A", "Medan", "Dolok Sanggul", "dibatalkan");
+
+    await expect(isi("5A", "Medan", "Dolok Sanggul", "terkunci")).resolves.toHaveLength(1);
+  });
+
+  it("P-03: kursi lain dan perjalanan lain tidak saling menutup", async () => {
+    const lain = await buatPerjalanan(dasar, { tanggal: "2027-02-15" });
+    await isi("5A", "Kualanamu", "Dolok Sanggul");
+
+    await expect(isi("5B", "Kualanamu", "Dolok Sanggul")).resolves.toHaveLength(1);
+    await expect(isi("5A", "Kualanamu", "Dolok Sanggul", "terjual", lain.perjalananId)).resolves.toHaveLength(1);
+  });
+
+  it("P-03: ruas yang hanya bersentuhan di satu kota boleh, yang beririsan satu ruas saja ditolak", async () => {
+    await isi("5A", "Kualanamu", "Sidikalang");
+
+    // Turun di Sidikalang, penumpang berikut naik di Sidikalang: boleh.
+    await expect(isi("5A", "Sidikalang", "Dolok Sanggul")).resolves.toHaveLength(1);
+    // Medan-Sidikalang berada di dalam Kualanamu-Sidikalang: ditolak.
+    const galat = await galatDari(() => isi("5A", "Medan", "Sidikalang"));
+    expect(galat?.constraint_name).toBe(BATASAN);
+  });
+
+  it("Aturan 5: mengaktifkan lagi kunci yang kedaluwarsa diperiksa ulang oleh basis data", async () => {
+    const [lama] = await isi("5A", "Medan", "Sidikalang", "kedaluwarsa");
+    await isi("5A", "Medan", "Sidikalang", "terjual");
+
+    // Kursi sudah terjual ke orang lain, jadi kunci lama tidak bisa dihidupkan.
+    const galat = await galatDari(() => db.update(tiket).set({ status: "terjual" }).where(eq(tiket.id, lama!.id)));
+    expect(galat?.constraint_name).toBe(BATASAN);
+
+    // Kursi lain yang masih kosong bisa dihidupkan lagi.
+    const [lama2] = await isi("6A", "Medan", "Sidikalang", "kedaluwarsa");
+    await db.update(tiket).set({ status: "terjual" }).where(eq(tiket.id, lama2!.id));
+    const [kini] = await db.select().from(tiket).where(eq(tiket.id, lama2!.id));
+    expect(kini?.status).toBe("terjual");
+  });
+
+  it("P-03: dua pembeli bersamaan untuk ruas yang tumpang tindih, hanya satu yang tersimpan", async () => {
+    // Dua koneksi terpisah meniru dua penumpang yang menekan tombol pada saat yang sama.
+    const a = buatKoneksi(process.env.DATABASE_URL!, { maks: 1 });
+    const b = buatKoneksi(process.env.DATABASE_URL!, { maks: 1 });
+    try {
+      const nilai = (naik: Kota, turun: Kota) => ({
+        perjalananId,
+        nomorKursi: "5A",
+        urutanNaik: URUTAN[naik],
+        urutanTurun: URUTAN[turun],
+        status: "terkunci" as const,
+      });
+      const hasil = await Promise.allSettled([
+        a.db.transaction((tx) => tx.insert(tiket).values(nilai("Medan", "Dolok Sanggul"))),
+        b.db.transaction((tx) => tx.insert(tiket).values(nilai("Kualanamu", "Sidikalang"))),
+      ]);
+
+      const berhasil = hasil.filter((h) => h.status === "fulfilled");
+      const gagal = hasil.filter((h) => h.status === "rejected");
+      expect(berhasil).toHaveLength(1);
+      expect(gagal).toHaveLength(1);
+      expect(sebagaiGalatPg((gagal[0] as PromiseRejectedResult).reason)?.constraint_name).toBe(BATASAN);
+
+      const tersimpan = await db.select().from(tiket).where(eq(tiket.perjalananId, perjalananId));
+      expect(tersimpan).toHaveLength(1);
+    } finally {
+      await a.sql.end({ timeout: 5 });
+      await b.sql.end({ timeout: 5 });
+    }
+  });
+
+  it("P-03: 28 kursi kali tiga ruas pendek semuanya masuk, lalu satu ruas panjang mana pun ditolak", async () => {
+    const kursi = ["A", "B", "C", "D"].flatMap((h) => [1, 2, 3, 4, 5, 6, 7].map((b) => `${b}${h}`));
+    const ruas: [Kota, Kota][] = [
+      ["Kualanamu", "Medan"],
+      ["Medan", "Sidikalang"],
+      ["Sidikalang", "Dolok Sanggul"],
+    ];
+    await db.insert(tiket).values(
+      kursi.flatMap((nomorKursi) =>
+        ruas.map(([naik, turun]) => ({
+          perjalananId,
+          nomorKursi,
+          urutanNaik: URUTAN[naik],
+          urutanTurun: URUTAN[turun],
+          status: "terjual" as const,
+        })),
+      ),
+    );
+
+    const galat = await galatDari(() => isi("3C", "Kualanamu", "Dolok Sanggul"));
+    expect(galat?.constraint_name).toBe(BATASAN);
+  });
+});
+
+describe("P-03 keutuhan data tiket", () => {
+  it("menolak ruas terbalik atau kosong (kota turun harus setelah kota naik)", async () => {
+    const terbalik = await galatDari(() => isi("5A", "Sidikalang", "Medan"));
+    const kosong = await galatDari(() => isi("5A", "Medan", "Medan"));
+
+    // Ruas terbalik sudah gagal saat PostgreSQL menghitung kolom int4range (22000: batas bawah
+    // melebihi batas atas), sebelum CHECK diperiksa. Ruas kosong ditolak oleh CHECK tiket_ruas_sah.
+    expect(terbalik?.code).toBe("22000");
+    expect(kosong?.code).toBe(KODE_PG.cekDilanggar);
+    expect(kosong?.constraint_name).toBe("tiket_ruas_sah");
+    await expect(db.select().from(tiket).where(eq(tiket.perjalananId, perjalananId))).resolves.toHaveLength(0);
+  });
+
+  it("menolak kota naik atau turun yang tidak ada di perjalanan itu", async () => {
+    const galat = await galatDari(() =>
+      db.insert(tiket).values({ perjalananId, nomorKursi: "5A", urutanNaik: 2, urutanTurun: 9, status: "terjual" }),
+    );
+
+    expect(galat?.code).toBe(KODE_PG.fkDilanggar);
+    expect(galat?.constraint_name).toBe("tiket_kota_turun_fk");
+  });
+
+  it("menolak nomor kursi yang tidak dinormalkan, supaya 5a dan 5A tidak dianggap dua kursi", async () => {
+    const galat = await galatDari(() =>
+      db.insert(tiket).values({ perjalananId, nomorKursi: "5a", urutanNaik: 1, urutanTurun: 2, status: "terjual" }),
+    );
+
+    expect(galat?.code).toBe(KODE_PG.cekDilanggar);
+    expect(galat?.constraint_name).toBe("tiket_nomor_kursi_sah");
+  });
+});
