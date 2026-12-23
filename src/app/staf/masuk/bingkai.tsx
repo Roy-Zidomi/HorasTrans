@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { GarisRute } from "@/komponen/merek/garis-rute";
 import { Logo } from "@/komponen/merek/logo";
@@ -8,6 +9,8 @@ import { jalurUtama } from "@/server/layanan/publik";
 
 /** Jalur yang dilayani PO, digambar sebagai garis rute. Diambil dari data, bukan ditulis tangan. */
 async function PanelJalur() {
+  // Tanpa ini, galat yang ditangkap saat kerangka halaman dirender di muka akan membekukan hasil kosong.
+  await connection();
   const jalur = await jalurUtama().catch(() => null);
   if (!jalur || jalur.kota.length < 2) return null;
   return (

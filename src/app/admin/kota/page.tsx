@@ -1,11 +1,11 @@
-import { MapPin, Pencil, Plus, RotateCcw, SearchX, Trash2 } from "lucide-react";
+import { MapPin, Plus, RotateCcw, SearchX, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BilahFilter, KerangkaFilter } from "@/komponen/ui/bilah-filter";
 import { TombolAksi, TombolHapus } from "@/komponen/ui/hapus";
 import { Penomoran } from "@/komponen/ui/penomoran";
 import { StatusAktif } from "@/komponen/ui/status";
-import { Tabel, Td, TdAksi, Th, Tr } from "@/komponen/ui/tabel";
+import { Tabel, TautanUbah, Td, TdAksi, Th, Thead, Tr } from "@/komponen/ui/tabel";
 import { KepalaHalaman, KerangkaDaftar, Kosong } from "@/komponen/ui/tata";
 import { TautanTombol } from "@/komponen/ui/tombol";
 import { nomorHalaman, satu } from "@/lib/daftar";
@@ -38,7 +38,7 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/kota">, "searchPa
   return (
     <>
       <Tabel keterangan="Daftar kota">
-        <thead>
+        <Thead>
           <tr>
             <Th>Kota</Th>
             <Th className="hidden md:table-cell">Titik naik aktif</Th>
@@ -48,7 +48,7 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/kota">, "searchPa
               <span className="sr-only">Aksi</span>
             </Th>
           </tr>
-        </thead>
+        </Thead>
         <tbody>
           {hasil.baris.map((k) => (
             <Tr key={k.id}>
@@ -66,9 +66,7 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/kota">, "searchPa
                 <StatusAktif aktif={k.aktif} />
               </Td>
               <TdAksi>
-                <TautanTombol href={`/admin/kota/${k.id}`} varian="halus" ukuran="kecil" ikon={<Pencil size={16} strokeWidth={1.5} aria-hidden />}>
-                  Ubah<span className="sr-only"> {k.nama}</span>
-                </TautanTombol>
+                <TautanUbah href={`/admin/kota/${k.id}`} nama={k.nama} />
                 {k.aktif ? (
                   <TombolHapus
                     label="Hapus"

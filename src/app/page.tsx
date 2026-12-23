@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { GarisRute } from "@/komponen/merek/garis-rute";
 import { Logo } from "@/komponen/merek/logo";
@@ -8,6 +9,8 @@ import { formatJamTeks } from "@/lib/waktu";
 import { jalurUtama } from "@/server/layanan/publik";
 
 async function Jalur() {
+  // Tanpa ini, galat yang ditangkap saat kerangka halaman dirender di muka akan membekukan hasil kosong.
+  await connection();
   const jalur = await jalurUtama().catch(() => null);
   if (!jalur || jalur.kota.length < 2) return null;
   return (

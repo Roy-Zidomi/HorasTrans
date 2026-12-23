@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,
+  // Saat pengembangan Next.js mencetak argumen setiap server action ke terminal.
+  // Argumen itu memuat kata sandi dan kode verifikasi, jadi pencatatannya dimatikan.
+  logging: { serverFunctions: false },
   turbopack: {
     rules: {
       "*.css": {

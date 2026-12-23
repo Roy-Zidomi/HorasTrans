@@ -1,4 +1,6 @@
-import type { ComponentProps } from "react";
+import { Pencil } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
+import { LabelRingkas, TautanTombol } from "./tombol";
 import { gabung } from "@/lib/kelas";
 
 /**
@@ -50,5 +52,20 @@ export function TdAksi({ className, children, ...lain }: ComponentProps<"td">) {
     <td className={gabung("px-2 py-2 text-right align-middle whitespace-nowrap", className)} {...lain}>
       <div className="flex items-center justify-end gap-1">{children}</div>
     </td>
+  );
+}
+
+/** Kepala tabel. Di ponsel isi baris sudah menjelaskan dirinya, jadi kepala hanya untuk pembaca layar. */
+export function Thead({ children }: { children: ReactNode }) {
+  return <thead className="max-sm:sr-only">{children}</thead>;
+}
+
+/** Tautan ubah di baris daftar. Nama data dibacakan pembaca layar supaya tiap tautan berbeda. */
+export function TautanUbah({ href, nama, label = "Ubah" }: { href: string; nama: string; label?: string }) {
+  return (
+    <TautanTombol href={href} varian="halus" ukuran="baris" ikon={<Pencil size={16} strokeWidth={1.5} aria-hidden />}>
+      <LabelRingkas>{label}</LabelRingkas>
+      <span className="sr-only"> {nama}</span>
+    </TautanTombol>
   );
 }

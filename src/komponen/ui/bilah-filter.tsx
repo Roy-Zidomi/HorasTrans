@@ -96,7 +96,7 @@ export function BilahFilter({ labelCari, saringan = [] }: { labelCari?: string; 
           />
         ),
       )}
-      <span aria-live="polite" className="flex h-10 items-center text-sm text-tinta-kedua">
+      <span aria-live="polite" className={tunda ? "flex h-6 items-center text-sm text-tinta-kedua md:h-10" : "sr-only"}>
         {tunda && (
           <>
             <LoaderCircle size={16} strokeWidth={1.75} className="mr-2 animate-putar" aria-hidden />

@@ -8,7 +8,7 @@ import { Dialog } from "./dialog";
 import { usePemberitahuan } from "./pemberitahuan";
 import { Catatan } from "./status";
 import { Memuat } from "./tata";
-import { Tombol, type UkuranTombol, type VarianTombol } from "./tombol";
+import { LabelRingkas, Tombol, type UkuranTombol, type VarianTombol } from "./tombol";
 
 /**
  * Tombol hapus dengan konfirmasi. Sebelum bertanya, server ditanya dulu apa yang akan
@@ -21,7 +21,7 @@ export function TombolHapus({
   jalankan,
   keSetelah,
   varian = "bahaya-halus",
-  ukuran = "kecil",
+  ukuran = "baris",
   ikon,
 }: {
   label?: string;
@@ -70,7 +70,7 @@ export function TombolHapus({
   return (
     <>
       <Tombol varian={varian} ukuran={ukuran} ikon={ikon} onClick={buka}>
-        {label}
+        {ukuran === "baris" && ikon ? <LabelRingkas>{label}</LabelRingkas> : label}
       </Tombol>
       <Dialog
         terbuka={terbuka}
@@ -109,7 +109,7 @@ export function TombolAksi({
   label,
   jalankan,
   varian = "halus",
-  ukuran = "kecil",
+  ukuran = "baris",
   ikon,
 }: {
   label: string;
@@ -137,7 +137,7 @@ export function TombolAksi({
         })
       }
     >
-      {label}
+      {ukuran === "baris" && ikon ? <LabelRingkas>{label}</LabelRingkas> : label}
     </Tombol>
   );
 }

@@ -12,7 +12,7 @@ import { and, asc, desc, eq, gte, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, type DbAtauTx, type Tx } from "@/db/klien";
 import { kelas, kota, tarif, type Tarif } from "@/db/skema";
-import { bungkusDaftar, PER_HALAMAN, type HasilDaftar } from "@/lib/daftar";
+import { bungkusDaftar, PER_HALAMAN, polaCari, type HasilDaftar } from "@/lib/daftar";
 import { GalatAturan, GalatTidakDitemukan, GalatValidasi } from "@/lib/galat";
 import { irisan, kurangi, rentang, sisaTakTertutup, TANPA_AKHIR, type Rentang } from "@/lib/rentang";
 import type { RencanaHapus } from "@/lib/rencana";
@@ -64,7 +64,7 @@ const asal = alias(kota, "asal");
 const tujuan = alias(kota, "tujuan");
 
 export type BarisTarif = Tarif & { namaAsal: string; namaTujuan: string; namaKelas: string; masa: "berlaku" | "mendatang" | "lewat" };
-export type SaringTarif = { asalId?: number | null; tujuanId?: number | null; kelasId?: number | null; masa?: string; halaman?: number };
+export type SaringTarif = { q?: string; asalId?: number | null; tujuanId?: number | null; kelasId?: number | null; masa?: string; halaman?: number };
 
 function masaTarif(t: Pick<Tarif, "berlakuDari" | "berlakuSampai">, hariIni: string): BarisTarif["masa"] {
   if (t.berlakuDari > hariIni) return "mendatang";
@@ -77,6 +77,10 @@ export async function daftarTarif(aktor: AktorMungkin, saring: SaringTarif = {})
   const halaman = saring.halaman ?? 1;
   const hariIni = hariIniWib();
   const syarat = and(
+    // Pencarian teks mencocokkan nama kota asal atau tujuan.
+    saring.q
+      ? sql`EXISTS (SELECT 1 FROM kota k WHERE k.id IN ("tarif"."kota_asal_id", "tarif"."kota_tujuan_id") AND k.nama ILIKE ${polaCari(saring.q)})`
+      : undefined,
     saring.asalId ? eq(tarif.kotaAsalId, saring.asalId) : undefined,
     saring.tujuanId ? eq(tarif.kotaTujuanId, saring.tujuanId) : undefined,
     saring.kelasId ? eq(tarif.kelasId, saring.kelasId) : undefined,
