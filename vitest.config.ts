@@ -26,6 +26,13 @@ export default defineConfig({
       // Kunci tetap khusus tes; bukan rahasia.
       KUNCI_ENKRIPSI: "dGVzLXRlcy10ZXMtdGVzLXRlcy10ZXMtdGVzLXRlcyE=",
       AUTH_SECRET: "rahasia-khusus-tes-bukan-untuk-produksi",
+      // Tes selalu memakai adapter tiruan: tidak ada pembayaran nyata dan tidak ada pesan yang keluar.
+      ADAPTER_PEMBAYARAN: "tiruan",
+      ADAPTER_EMAIL: "tiruan",
+      ADAPTER_WHATSAPP: "tiruan",
+      ADAPTER_SMS: "tiruan",
+      RAHASIA_WEBHOOK_TIRUAN: "rahasia-webhook-khusus-tes",
+      URL_APLIKASI: "http://localhost:3000",
     },
     projects: [
       {

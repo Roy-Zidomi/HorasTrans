@@ -1,0 +1,508 @@
+/**
+ * Pembayaran (P-06; Aturan 3, 4, 5).
+ *
+ * ATURAN 3: tiket hanya terbit dari `prosesKabar`, dan `prosesKabar` hanya dipanggil dengan
+ * kabar dari gateway: notifikasi webhook yang tanda tangannya sudah diverifikasi adapter,
+ * atau jawaban cek status ke gateway. Tidak ada jalur dari halaman peramban; peramban hanya
+ * boleh meminta server bertanya ke gateway (`periksaPembayaran`).
+ *
+ * ATURAN 4: `pembayaran.referensi` unik dan barisnya dikunci selama diproses, jadi kabar
+ * "lunas" kedua untuk referensi yang sama mendapati baris sudah lunas dan tidak berbuat apa-apa.
+ *
+ * ATURAN 5: dana yang masuk setelah kursi dilepas mencoba mengunci lagi kursi yang sama.
+ * Berhasil: tiket terbit. Kursi sudah diambil orang lain: refund 100%.
+ *
+ * Urutan kunci di semua transaksi: kunci perjalanan, baris pesanan, baris pembayaran, tiket.
+ */
+import { createHash } from "node:crypto";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { db, KODE_PG, sebagaiGalatPg, type Tx } from "@/db/klien";
+import { notifikasiPembayaran, pembayaran, peristiwaPesanan, pesanan, refund, tiket, type AlasanRefund, type Pembayaran, type Pesanan, type StatusPesanan } from "@/db/skema";
+import { GalatAturan } from "@/lib/galat";
+import { LABEL_METODE, METODE_BAYAR } from "@/lib/pesanan";
+import { formatRupiah } from "@/lib/uang";
+import { gerbangBernama, gerbangPembayaran } from "../adapter";
+import { GalatTandaTangan, type KabarPembayaran } from "../adapter/pembayaran";
+import { urlAplikasi } from "../konfig";
+import { urai, z } from "../validasi";
+import { wajibAksesPesanan, type Pemesan } from "./akses";
+import { antrekanTiket } from "./pengiriman";
+import { jamBasisData, kunciPerjalanan, kursiBentrok, lepasKunciPerjalanan, muatRuas } from "./ruas";
+
+type Sumber = "webhook" | "cek_status";
+
+/** Jarak minimal antar cek status yang dipicu halaman pesanan, per pembayaran. */
+const DETIK_JEDA_PERIKSA = 4;
+/** Bila gateway tidak bisa dihubungi saat kunci habis, pelepasan kursi ditunda paling lama selama ini. */
+const MENIT_TENGGANG_GATEWAY = 5;
+/** Pembayaran yang sudah kedaluwarsa masih ditanyakan ke gateway selama ini, untuk menangkap dana terlambat. */
+const MENIT_PANTAU_TERLAMBAT = 90;
+
+// ---------------------------------------------------------------------------
+// Memulai pembayaran
+// ---------------------------------------------------------------------------
+
+const skemaMulai = z.object({ metode: z.enum(METODE_BAYAR, { error: "Pilih metode pembayaran." }) });
+
+async function tutupDiam(bayar: Pick<Pembayaran, "penyedia" | "referensi">): Promise<void> {
+  try {
+    await gerbangBernama(bayar.penyedia)?.tutup(bayar.referensi);
+  } catch (e) {
+    // Gagal menutup tidak berbahaya: dana yang tetap masuk diproses sebagai dana terlambat atau bayar ganda.
+    console.warn(`[pembayaran] gagal menutup transaksi ${bayar.referensi} di gateway:`, e instanceof Error ? e.message : e);
+  }
+}
+
+/**
+ * P-06: membuat transaksi di gateway untuk metode yang dipilih. Nilainya selalu total yang
+ * tersimpan di pesanan (Aturan 6), bukan angka dari peramban. Memilih metode lain menutup
+ * percobaan sebelumnya; satu pesanan hanya punya satu percobaan yang menunggu.
+ */
+export async function mulaiPembayaran(pemesan: Pemesan, kode: unknown, masukan: unknown, opsi: { sekarang?: Date } = {}): Promise<{ referensi: string }> {
+  const awal = await wajibAksesPesanan(pemesan, kode);
+  const { metode } = urai(skemaMulai, masukan);
+  const gerbang = gerbangPembayaran();
+
+  const siap = await db.transaction(async (tx) => {
+    const [p] = await tx.select().from(pesanan).where(eq(pesanan.id, awal.id)).for("update");
+    const sekarang = opsi.sekarang ?? (await jamBasisData(tx));
+    if (!p || p.status !== "menunggu_bayar") throw new GalatAturan("Pesanan ini tidak lagi menunggu pembayaran.");
+    if (p.batasBayarPada <= sekarang) throw new GalatAturan("Batas bayar sudah lewat dan kursi dilepas. Pesan ulang untuk melanjutkan.");
+
+    const [berjalan] = await tx
+      .select()
+      .from(pembayaran)
+      .where(and(eq(pembayaran.pesananId, p.id), eq(pembayaran.status, "menunggu")))
+      .for("update");
+    if (berjalan && berjalan.metode === metode && berjalan.penyedia === gerbang.nama && berjalan.instruksi) {
+      return { p, sekarang, baris: berjalan, baru: false, diganti: null };
+    }
+    if (berjalan) await tx.update(pembayaran).set({ status: "dibatalkan" }).where(eq(pembayaran.id, berjalan.id));
+
+    const [{ jumlah } = { jumlah: 0 }] = await tx.select({ jumlah: count() }).from(pembayaran).where(eq(pembayaran.pesananId, p.id));
+    const [baris] = await tx
+      .insert(pembayaran)
+      .values({
+        pesananId: p.id,
+        penyedia: gerbang.nama,
+        metode,
+        nilai: p.total,
+        referensi: `${p.kodeBooking}-${jumlah + 1}`,
+        // Gateway diminta menolak pembayaran setelah kunci kursi habis.
+        kedaluwarsaPada: p.batasBayarPada,
+      })
+      .returning();
+    await tx.insert(peristiwaPesanan).values({
+      pesananId: p.id,
+      jenis: "pembayaran_dimulai",
+      keterangan: `Pembayaran ${LABEL_METODE[metode]} dimulai.`,
+      data: { referensi: baris!.referensi, metode },
+      waktu: sekarang,
+    });
+    return { p, sekarang, baris: baris!, baru: true, diganti: berjalan ?? null };
+  });
+
+  if (!siap.baru) return { referensi: siap.baris.referensi };
+  if (siap.diganti) await tutupDiam(siap.diganti);
+
+  // Panggilan ke gateway dilakukan di luar transaksi supaya tidak menahan kunci baris.
+  const { p, baris } = siap;
+  try {
+    const daftarTiket = await db.select({ harga: tiket.harga, jumlah: count() }).from(tiket).where(eq(tiket.pesananId, p.id)).groupBy(tiket.harga);
+    const butir = daftarTiket.map((t, i) => ({ id: `TIKET-${i + 1}`, nama: "Tiket bus Horas Trans", harga: t.harga, jumlah: t.jumlah }));
+    if (p.biayaLayanan > 0) butir.push({ id: "BIAYA", nama: "Biaya layanan", harga: p.biayaLayanan, jumlah: 1 });
+    const dibuat = await gerbang.buatTransaksi({
+      referensi: baris.referensi,
+      nilai: baris.nilai,
+      metode,
+      kedaluwarsaPada: baris.kedaluwarsaPada,
+      sekarang: siap.sekarang,
+      pemesan: { nama: p.namaPemesan, email: p.email, telepon: p.telepon },
+      butir,
+      urlSelesai: `${urlAplikasi()}/pesanan/${p.kodeBooking}`,
+    });
+    await db.update(pembayaran).set({ idTransaksiGateway: dibuat.idTransaksiGateway, instruksi: dibuat.instruksi }).where(eq(pembayaran.id, baris.id));
+  } catch (e) {
+    console.error(`[pembayaran] gateway ${gerbang.nama} gagal membuat transaksi ${baris.referensi}:`, e);
+    await db
+      .update(pembayaran)
+      .set({ status: "gagal" })
+      .where(and(eq(pembayaran.id, baris.id), eq(pembayaran.status, "menunggu")));
+    throw new GalatAturan("Gateway pembayaran sedang tidak bisa dihubungi. Coba lagi sebentar lagi atau pilih metode lain.");
+  }
+  return { referensi: baris.referensi };
+}
+
+// ---------------------------------------------------------------------------
+// Memproses kabar dari gateway
+// ---------------------------------------------------------------------------
+
+export type HasilKabar =
+  /** Tiket terbit oleh kabar ini. */
+  | { hasil: "terbit"; pesananId: string; terlambat: boolean }
+  /** Kabar lunas untuk pembayaran yang sudah lunas: tidak ada yang berubah (Aturan 4). */
+  | { hasil: "sudah_lunas"; pesananId: string }
+  | { hasil: "refund"; pesananId: string; alasan: AlasanRefund }
+  /** Status selain lunas dicatat; tiket tidak tersentuh. */
+  | { hasil: "dicatat"; pesananId: string }
+  | { hasil: "ditolak"; pesananId: string; keterangan: string }
+  | { hasil: "diabaikan"; keterangan: string };
+
+type Tertutup = Pick<Pembayaran, "penyedia" | "referensi">;
+
+/** Mengembalikan percobaan bayar lain yang ikut ditutup, supaya pemanggil menutupnya juga di gateway. */
+async function terbitkan(tx: Tx, p: Pesanan, bayar: Pembayaran, sekarang: Date, terlambat: boolean): Promise<Tertutup[]> {
+  await tx.update(pesanan).set({ status: "terbit", dibayarPada: sekarang, terbitPada: sekarang, dibatalkanPada: null }).where(eq(pesanan.id, p.id));
+  // Pesanan sudah lunas: percobaan bayar lain yang masih menunggu tidak boleh bisa dibayar lagi.
+  const tertutup = await tx
+    .update(pembayaran)
+    .set({ status: "dibatalkan" })
+    .where(and(eq(pembayaran.pesananId, p.id), eq(pembayaran.status, "menunggu")))
+    .returning({ penyedia: pembayaran.penyedia, referensi: pembayaran.referensi });
+  await tx.insert(peristiwaPesanan).values([
+    {
+      pesananId: p.id,
+      jenis: "lunas",
+      keterangan: `Pembayaran ${formatRupiah(bayar.nilai)} lewat ${LABEL_METODE[bayar.metode]} terkonfirmasi.`,
+      data: { referensi: bayar.referensi },
+      waktu: sekarang,
+    },
+    {
+      pesananId: p.id,
+      jenis: "terbit",
+      keterangan: terlambat ? "Dana masuk setelah batas bayar. Kursi masih kosong, tiket terbit." : "Tiket terbit.",
+      waktu: sekarang,
+    },
+  ]);
+  await antrekanTiket(tx, p, sekarang);
+  return tertutup;
+}
+
+async function tandaiRefundPenuh(tx: Tx, p: Pesanan, bayar: Pembayaran, alasan: "dana_terlambat" | "bayar_ganda", sekarang: Date): Promise<void> {
+  // Satu pembayaran paling banyak satu refund (batasan unik), jadi kabar ganda tidak menggandakannya.
+  await tx
+    .insert(refund)
+    .values({ pesananId: p.id, pembayaranId: bayar.id, alasan, dasar: bayar.nilai, persen: 100, nilai: bayar.nilai })
+    .onConflictDoNothing({ target: refund.pembayaranId });
+  // Pesanan yang tiketnya sah (bayar ganda) tetap berstatus tiket terbit; hanya dana kedua yang dikembalikan.
+  if (alasan === "dana_terlambat") await tx.update(pesanan).set({ status: "refund", dibayarPada: sekarang }).where(eq(pesanan.id, p.id));
+  await tx.insert(peristiwaPesanan).values({
+    pesananId: p.id,
+    jenis: "refund",
+    keterangan:
+      alasan === "dana_terlambat"
+        ? `Dana ${formatRupiah(bayar.nilai)} masuk setelah batas bayar dan kursi sudah tidak tersedia. Refund 100%.`
+        : `Pesanan sudah dibayar lewat pembayaran lain. Dana ${formatRupiah(bayar.nilai)} dikembalikan 100%.`,
+    data: { referensi: bayar.referensi, alasan, nilai: bayar.nilai },
+    waktu: sekarang,
+  });
+}
+
+/**
+ * ATURAN 5: mencoba mengambil lagi kursi yang sama untuk pesanan yang kuncinya sudah lepas.
+ * Semua kursi atau tidak sama sekali. Kursi yang sedang dikunci pembeli lain dianggap tidak tersedia.
+ */
+async function kunciUlang(tx: Tx, p: Pesanan, sekarang: Date): Promise<boolean> {
+  const ruas = await muatRuas(tx, p.perjalananId, p.urutanNaik, p.urutanTurun);
+  // Tiket untuk bus yang batal atau sudah meninggalkan kota naik tidak ada gunanya: kembalikan dananya.
+  if (!ruas || ruas.statusPerjalanan !== "terjadwal" || ruas.berangkatPada <= sekarang) return false;
+  await lepasKunciPerjalanan(tx, p.perjalananId, sekarang);
+  const milik = await tx.select({ nomor: tiket.nomorKursi }).from(tiket).where(eq(tiket.pesananId, p.id));
+  if (milik.length === 0) return false;
+  const bentrok = await kursiBentrok(tx, {
+    perjalananId: p.perjalananId,
+    urutanNaik: p.urutanNaik,
+    urutanTurun: p.urutanTurun,
+    kursi: milik.map((m) => m.nomor),
+    kecualiPesananId: p.id,
+  });
+  if (bentrok.length > 0) return false;
+  try {
+    // Savepoint: bila exclusion constraint tetap menolak, hanya langkah ini yang dibatalkan.
+    await tx.transaction(async (sp) => {
+      await sp.update(tiket).set({ status: "terjual", terbitPada: sekarang, kunciKedaluwarsaPada: null }).where(eq(tiket.pesananId, p.id));
+    });
+    return true;
+  } catch (e) {
+    const pg = sebagaiGalatPg(e);
+    if (pg?.code === KODE_PG.eksklusiDilanggar) return false;
+    throw e;
+  }
+}
+
+/**
+ * Satu-satunya pintu yang mengubah pembayaran menjadi lunas dan menerbitkan tiket.
+ * Idempoten: memanggilnya berulang dengan kabar yang sama menghasilkan keadaan yang sama.
+ */
+export async function prosesKabar(kabar: KabarPembayaran, sumber: Sumber, opsi: { penyedia?: string; sekarang?: Date } = {}): Promise<HasilKabar> {
+  const [kenal] = await db
+    .select({ id: pembayaran.id, pesananId: pembayaran.pesananId, penyedia: pembayaran.penyedia, perjalananId: pesanan.perjalananId })
+    .from(pembayaran)
+    .innerJoin(pesanan, eq(pesanan.id, pembayaran.pesananId))
+    .where(eq(pembayaran.referensi, kabar.referensi));
+  if (!kenal) return { hasil: "diabaikan", keterangan: "Referensi tidak dikenal." };
+  if (opsi.penyedia && kenal.penyedia !== opsi.penyedia) return { hasil: "diabaikan", keterangan: "Referensi milik gateway lain." };
+
+  const tertutup: Tertutup[] = [];
+  const hasil = await db.transaction(async (tx): Promise<HasilKabar> => {
+    await kunciPerjalanan(tx, kenal.perjalananId);
+    const [p] = await tx.select().from(pesanan).where(eq(pesanan.id, kenal.pesananId)).for("update");
+    const [bayar] = await tx.select().from(pembayaran).where(eq(pembayaran.id, kenal.id)).for("update");
+    if (!p || !bayar) return { hasil: "diabaikan", keterangan: "Pembayaran tidak ditemukan." };
+    const sekarang = opsi.sekarang ?? (await jamBasisData(tx));
+
+    if (kabar.status !== "lunas") {
+      if ((kabar.status === "gagal" || kabar.status === "kedaluwarsa" || kabar.status === "dibatalkan") && bayar.status === "menunggu") {
+        await tx.update(pembayaran).set({ status: kabar.status }).where(eq(pembayaran.id, bayar.id));
+      }
+      if (kabar.status === "dikembalikan") {
+        // Pengembalian dana lewat gateway diurus Keuangan di Tahap 3; di sini hanya dicatat.
+        await tx.insert(peristiwaPesanan).values({
+          pesananId: p.id,
+          jenis: "gateway_dikembalikan",
+          keterangan: "Gateway melaporkan dana transaksi ini dikembalikan.",
+          data: { referensi: bayar.referensi, statusMentah: kabar.statusMentah },
+          waktu: sekarang,
+        });
+      }
+      return { hasil: "dicatat", pesananId: p.id };
+    }
+
+    // ATURAN 4: sudah lunas, tidak ada yang dikerjakan lagi.
+    if (bayar.status === "lunas") return { hasil: "sudah_lunas", pesananId: p.id };
+
+    if (kabar.nilai !== null && kabar.nilai !== bayar.nilai) {
+      const keterangan = `Nilai dari gateway ${formatRupiah(kabar.nilai)} tidak sama dengan tagihan ${formatRupiah(bayar.nilai)}. Tiket tidak diterbitkan; perlu diperiksa.`;
+      await tx.insert(peristiwaPesanan).values({ pesananId: p.id, jenis: "nilai_tidak_cocok", keterangan, data: { referensi: bayar.referensi }, waktu: sekarang });
+      return { hasil: "ditolak", pesananId: p.id, keterangan };
+    }
+
+    // Pembayaran ditandai lunas lebih dulu: trigger basis data menolak tiket terjual tanpa pembayaran lunas.
+    await tx
+      .update(pembayaran)
+      .set({ status: "lunas", lunasPada: sekarang, sumberKonfirmasi: sumber, idTransaksiGateway: kabar.idTransaksiGateway ?? bayar.idTransaksiGateway })
+      .where(eq(pembayaran.id, bayar.id));
+
+    // Pesanan ini sudah pernah menerima dana lewat pembayaran lain.
+    if (p.dibayarPada !== null) {
+      await tandaiRefundPenuh(tx, p, bayar, "bayar_ganda", sekarang);
+      return { hasil: "refund", pesananId: p.id, alasan: "bayar_ganda" };
+    }
+
+    if (p.status === "menunggu_bayar") {
+      // Kursi masih dipegang pesanan ini, walaupun batasnya mungkin baru saja lewat dan belum dilepas.
+      const terbit = await tx
+        .update(tiket)
+        .set({ status: "terjual", terbitPada: sekarang, kunciKedaluwarsaPada: null })
+        .where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terkunci")))
+        .returning({ id: tiket.id });
+      if (terbit.length > 0) {
+        tertutup.push(...(await terbitkan(tx, p, bayar, sekarang, false)));
+        return { hasil: "terbit", pesananId: p.id, terlambat: false };
+      }
+    }
+
+    // Kursi sudah dilepas (kedaluwarsa) atau pesanan dibatalkan sebelum dibayar.
+    if (await kunciUlang(tx, p, sekarang)) {
+      tertutup.push(...(await terbitkan(tx, p, bayar, sekarang, true)));
+      return { hasil: "terbit", pesananId: p.id, terlambat: true };
+    }
+    await tandaiRefundPenuh(tx, p, bayar, "dana_terlambat", sekarang);
+    return { hasil: "refund", pesananId: p.id, alasan: "dana_terlambat" };
+  });
+  // Setelah transaksi selesai: tutup juga di gateway. Gagal menutup tidak membatalkan tiket.
+  for (const b of tertutup) await tutupDiam(b);
+  return hasil;
+}
+
+// ---------------------------------------------------------------------------
+// Webhook
+// ---------------------------------------------------------------------------
+
+export type JawabanWebhook = { kode: 200 | 401 | 404 | 500; hasil: string; pesananTerbit?: string };
+
+async function catatNotifikasi(n: { penyedia: string; sidik: string; referensi: string | null; sah: boolean; statusGateway: string | null; hasil: string; keterangan: string | null }): Promise<void> {
+  await db
+    .insert(notifikasiPembayaran)
+    .values({ penyedia: n.penyedia, sidik: n.sidik, referensi: n.referensi, tandaTanganSah: n.sah, statusGateway: n.statusGateway, hasil: n.hasil, keterangan: n.keterangan })
+    .onConflictDoUpdate({
+      target: [notifikasiPembayaran.penyedia, notifikasiPembayaran.sidik],
+      set: { jumlahTerima: sql`${notifikasiPembayaran.jumlahTerima} + 1`, terakhirPada: sql`now()`, hasil: n.hasil, keterangan: n.keterangan },
+    });
+}
+
+/**
+ * Menerima notifikasi gateway. Tanda tangan diperiksa adapter sebelum isinya dipercaya;
+ * notifikasi yang tanda tangannya salah ditolak dan tidak mengubah apa pun.
+ * Jawaban 200 berarti "sudah diterima, jangan kirim lagi"; 500 meminta gateway mengulang.
+ */
+export async function terimaNotifikasi(penyedia: string, badanMentah: string, header: Headers): Promise<JawabanWebhook> {
+  const gerbang = gerbangBernama(penyedia);
+  if (!gerbang) return { kode: 404, hasil: "gateway_tidak_dikenal" };
+
+  let kabar: KabarPembayaran;
+  try {
+    kabar = gerbang.uraiNotifikasi(badanMentah, header);
+  } catch (e) {
+    if (!(e instanceof GalatTandaTangan)) throw e;
+    // Notifikasi palsu dihitung per hari, bukan disimpan satu per satu, supaya tabel tidak bisa dibanjiri.
+    const hari = new Date().toISOString().slice(0, 10);
+    await catatNotifikasi({ penyedia, sidik: `ditolak:${hari}`, referensi: null, sah: false, statusGateway: null, hasil: "ditolak", keterangan: e.message });
+    return { kode: 401, hasil: "ditolak" };
+  }
+
+  const sidik = createHash("sha256").update(badanMentah).digest("hex");
+  const dasar = { penyedia, sidik, referensi: kabar.referensi.slice(0, 100), sah: true, statusGateway: kabar.statusMentah.slice(0, 50) };
+  try {
+    const h = await prosesKabar(kabar, "webhook", { penyedia });
+    const hasil = h.hasil === "sudah_lunas" ? "duplikat" : h.hasil === "diabaikan" ? "diabaikan" : h.hasil === "ditolak" ? "ditolak" : "diproses";
+    await catatNotifikasi({ ...dasar, hasil, keterangan: "keterangan" in h ? h.keterangan : h.hasil });
+    return { kode: 200, hasil: h.hasil, pesananTerbit: h.hasil === "terbit" ? h.pesananId : undefined };
+  } catch (e) {
+    console.error(`[webhook] gagal memproses notifikasi ${penyedia} ${kabar.referensi}:`, e);
+    await catatNotifikasi({ ...dasar, hasil: "galat", keterangan: e instanceof Error ? e.message.slice(0, 300) : "galat" }).catch(() => {});
+    return { kode: 500, hasil: "galat" };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cek status ke gateway
+// ---------------------------------------------------------------------------
+
+/** Bertanya ke gateway lalu memproses jawabannya. Null bila gateway tidak mengenal transaksinya. */
+async function tanyaGateway(bayar: Pick<Pembayaran, "id" | "penyedia" | "referensi">, opsi: { sekarang?: Date } = {}): Promise<HasilKabar | null> {
+  const gerbang = gerbangBernama(bayar.penyedia);
+  if (!gerbang) return null;
+  await db
+    .update(pembayaran)
+    .set({ diperiksaPada: sql`now()`, jumlahPeriksa: sql`${pembayaran.jumlahPeriksa} + 1` })
+    .where(eq(pembayaran.id, bayar.id));
+  const kabar = await gerbang.cekStatus(bayar.referensi);
+  return kabar ? prosesKabar(kabar, "cek_status", { penyedia: bayar.penyedia, sekarang: opsi.sekarang }) : null;
+}
+
+export type StatusSegar = { status: StatusPesanan; pesananTerbit: string | null };
+
+/**
+ * Dipanggil halaman pesanan selagi menunggu pembayaran. Peramban tidak mengonfirmasi apa pun:
+ * ia hanya meminta server bertanya ke gateway, paling sering sekali tiap beberapa detik.
+ */
+export async function periksaPembayaran(pemesan: Pemesan, kode: unknown): Promise<StatusSegar> {
+  const p = await wajibAksesPesanan(pemesan, kode);
+  if (p.status !== "menunggu_bayar" && p.status !== "kedaluwarsa") return { status: p.status, pesananTerbit: null };
+  const [bayar] = await db
+    .select({ id: pembayaran.id, penyedia: pembayaran.penyedia, referensi: pembayaran.referensi })
+    .from(pembayaran)
+    .where(
+      and(
+        eq(pembayaran.pesananId, p.id),
+        inArray(pembayaran.status, ["menunggu", "kedaluwarsa"]),
+        or(isNull(pembayaran.diperiksaPada), lt(pembayaran.diperiksaPada, sql`now() - make_interval(secs => ${DETIK_JEDA_PERIKSA})`)),
+      ),
+    )
+    .orderBy(desc(pembayaran.dibuatPada))
+    .limit(1);
+  let hasil: HasilKabar | null = null;
+  if (bayar) {
+    try {
+      hasil = await tanyaGateway(bayar);
+    } catch (e) {
+      console.warn(`[pembayaran] cek status ${bayar.referensi} gagal:`, e instanceof Error ? e.message : e);
+    }
+  }
+  const [kini] = await db.select({ status: pesanan.status }).from(pesanan).where(eq(pesanan.id, p.id));
+  return { status: kini?.status ?? p.status, pesananTerbit: hasil?.hasil === "terbit" ? p.id : null };
+}
+
+// ---------------------------------------------------------------------------
+// Pekerjaan worker
+// ---------------------------------------------------------------------------
+
+export type HasilLepas = { dilepas: number; terbit: number; ditunda: number };
+
+/**
+ * Melepas kursi pesanan yang batas bayarnya lewat. Sebelum dilepas, status pembayarannya
+ * ditanyakan sekali lagi ke gateway (PRD "Risiko": status dicek ulang sebelum kunci dilepas),
+ * supaya penumpang yang membayar di detik terakhir tetap mendapat tiketnya.
+ */
+export async function lepasKunciKedaluwarsa(opsi: { sekarang?: Date; maks?: number } = {}): Promise<HasilLepas> {
+  const sekarang = opsi.sekarang ?? (await jamBasisData(db));
+  const jatuhTempo = await db
+    .select({ id: pesanan.id, perjalananId: pesanan.perjalananId, batasBayarPada: pesanan.batasBayarPada })
+    .from(pesanan)
+    .where(and(eq(pesanan.status, "menunggu_bayar"), lte(pesanan.batasBayarPada, sekarang)))
+    .orderBy(asc(pesanan.batasBayarPada))
+    .limit(opsi.maks ?? 200);
+
+  const hasil: HasilLepas = { dilepas: 0, terbit: 0, ditunda: 0 };
+  for (const p of jatuhTempo) {
+    const [bayar] = await db
+      .select({ id: pembayaran.id, penyedia: pembayaran.penyedia, referensi: pembayaran.referensi })
+      .from(pembayaran)
+      .where(and(eq(pembayaran.pesananId, p.id), eq(pembayaran.status, "menunggu")));
+    if (bayar) {
+      try {
+        const h = await tanyaGateway(bayar, { sekarang: opsi.sekarang });
+        if (h?.hasil === "terbit") {
+          hasil.terbit++;
+          continue;
+        }
+      } catch (e) {
+        // Gateway tidak menjawab: beri tenggang sebelum kursi dilepas juga.
+        if (sekarang.getTime() - p.batasBayarPada.getTime() < MENIT_TENGGANG_GATEWAY * 60_000) {
+          console.warn(`[lepas-kunci] gateway tidak menjawab untuk ${bayar.referensi}; pelepasan ditunda:`, e instanceof Error ? e.message : e);
+          hasil.ditunda++;
+          continue;
+        }
+      }
+    }
+    const lepas = await db.transaction(async (tx) => {
+      await kunciPerjalanan(tx, p.perjalananId);
+      return lepasKunciPerjalanan(tx, p.perjalananId, sekarang, { hanyaPesananId: p.id });
+    });
+    hasil.dilepas += lepas.length;
+    if (bayar && lepas.length > 0) await tutupDiam(bayar);
+  }
+  return hasil;
+}
+
+export type HasilCek = { diperiksa: number; terbit: number; refund: number; gagal: number };
+
+/**
+ * Cek ulang pembayaran yang notifikasinya mungkin tidak sampai: yang masih menunggu, dan
+ * yang baru kedaluwarsa (untuk menangkap dana terlambat).
+ */
+export async function cekPembayaranTertunda(opsi: { sekarang?: Date; maks?: number } = {}): Promise<HasilCek> {
+  const sekarang = opsi.sekarang ?? (await jamBasisData(db));
+  const menitLalu = (menit: number) => new Date(sekarang.getTime() - menit * 60_000);
+  const daftar = await db
+    .select({ id: pembayaran.id, penyedia: pembayaran.penyedia, referensi: pembayaran.referensi })
+    .from(pembayaran)
+    .where(
+      or(
+        and(eq(pembayaran.status, "menunggu"), or(isNull(pembayaran.diperiksaPada), lt(pembayaran.diperiksaPada, menitLalu(0.75)))),
+        and(
+          eq(pembayaran.status, "kedaluwarsa"),
+          gt(pembayaran.kedaluwarsaPada, menitLalu(MENIT_PANTAU_TERLAMBAT)),
+          or(isNull(pembayaran.diperiksaPada), lt(pembayaran.diperiksaPada, menitLalu(5))),
+        ),
+      ),
+    )
+    // Yang belum pernah diperiksa didahulukan, lalu yang paling lama tidak diperiksa.
+    .orderBy(sql`${pembayaran.diperiksaPada} ASC NULLS FIRST`)
+    .limit(opsi.maks ?? 100);
+
+  const hasil: HasilCek = { diperiksa: 0, terbit: 0, refund: 0, gagal: 0 };
+  for (const bayar of daftar) {
+    try {
+      const h = await tanyaGateway(bayar, { sekarang: opsi.sekarang });
+      hasil.diperiksa++;
+      if (h?.hasil === "terbit") hasil.terbit++;
+      if (h?.hasil === "refund") hasil.refund++;
+    } catch (e) {
+      hasil.gagal++;
+      console.warn(`[cek-pembayaran] ${bayar.referensi}:`, e instanceof Error ? e.message : e);
+    }
+  }
+  return hasil;
+}

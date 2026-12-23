@@ -1,8 +1,10 @@
 import "server-only";
 import { KODE_PG, sebagaiGalatPg } from "@/db/klien";
-import { GalatAkses, GalatAplikasi, GalatAturan, GalatValidasi } from "@/lib/galat";
+import { GalatAkses, GalatAplikasi, GalatAturan, GalatKursiDiambil, GalatValidasi } from "@/lib/galat";
 import type { GagalAksi, HasilAksi } from "@/lib/hasil";
 import type { Aktor } from "./izin";
+import type { Pemesan } from "./layanan/akses";
+import { pemesanAksi } from "./pemesan";
 import { ambilAktor } from "./sesi";
 
 /**
@@ -21,8 +23,22 @@ export async function jalankanAksi<T>(kerja: (aktor: Aktor | null) => Promise<T>
   }
 }
 
+/**
+ * Pembungkus server action alur penumpang. Memuat pemesan (akun bila ada, cookie perangkat,
+ * dan bukti akses pesanan); layanan yang dipanggil memeriksa kepemilikan pesanannya.
+ */
+export async function jalankanAksiPemesan<T>(kerja: (pemesan: Pemesan) => Promise<T>, pesanBerhasil?: string): Promise<HasilAksi<T>> {
+  try {
+    const pemesan = await pemesanAksi();
+    const data = await kerja(pemesan);
+    return { ok: true, data, pesan: pesanBerhasil };
+  } catch (e) {
+    return jawabGalat(e);
+  }
+}
+
 export function jawabGalat(e: unknown): GagalAksi {
-  if (e instanceof GalatValidasi || e instanceof GalatAturan) {
+  if (e instanceof GalatValidasi || e instanceof GalatAturan || e instanceof GalatKursiDiambil) {
     return { ok: false, kode: e.kode, pesan: e.message, kolom: e.kolom };
   }
   if (e instanceof GalatAkses || e instanceof GalatAplikasi) {
