@@ -31,7 +31,7 @@ async function bacaBadan(permintaan: Request): Promise<string | null> {
  * terhadap badan mentah sebelum isinya dipercaya; tanpa sesi, tanpa cookie.
  *
  * Jawaban: 200 diterima (termasuk notifikasi kembar), 401 tanda tangan salah, 404 gateway tidak
- * dikenal, 413 badan terlalu besar, 500 gagal diproses (gateway diminta mengirim ulang).
+ * dikenal atau belum dikonfigurasi, 413 badan terlalu besar, 503 gagal diproses (gateway diminta mengirim ulang).
  */
 export async function POST(permintaan: Request, ctx: RouteContext<"/api/webhook/pembayaran/[penyedia]">): Promise<Response> {
   const { penyedia } = await ctx.params;
@@ -43,7 +43,7 @@ export async function POST(permintaan: Request, ctx: RouteContext<"/api/webhook/
     jawab = await terimaNotifikasi(penyedia, badan, permintaan.headers);
   } catch (e) {
     console.error(`[webhook] galat tak terduga dari ${penyedia}:`, e);
-    return Response.json({ hasil: "galat" }, { status: 500 });
+    return Response.json({ hasil: "galat" }, { status: 503 });
   }
   // E-tiket dikirim setelah gateway menerima jawaban; worker mengulang bila proses ini terputus.
   const terbit = jawab.pesananTerbit;

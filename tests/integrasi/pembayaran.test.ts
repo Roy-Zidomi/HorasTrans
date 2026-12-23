@@ -468,6 +468,58 @@ describe("Worker: melepas kunci dan mengecek ulang pembayaran", () => {
   });
 });
 
+describe("P-06 percobaan bayar yang sudah tertutup tetap dipantau", () => {
+  // Gateway tidak selalu bisa menutup transaksi (docs/rujukan/midtrans.md bagian 14 dan 15), jadi dana
+  // masih bisa masuk ke percobaan yang di sisi kita sudah gagal atau diganti metode lain.
+  it("P-06 percobaan yang diganti metodenya ternyata dibayar dan notifikasinya hilang: cek ulang berkala menerbitkan tiket", async () => {
+    const p = await pesan(perjalananId, MDN, SDK, ["1A"]);
+    const lama = await mulaiBayar(p, { metode: "va" });
+    const baru = await mulaiBayar(p, { metode: "qris" });
+    await bayarDiGatewayTiruan(lama, { paksa: true });
+
+    // Tidak ada webhook. Giliran percobaan tertutup tiba beberapa menit setelah pemeriksaan terakhirnya.
+    expect(await cekPembayaranTertunda({ sekarang: tambahMenit(new Date(), 6) })).toMatchObject({ terbit: 1, refund: 0, gagal: 0 });
+    expect((await pesananDari(p.kode)).status).toBe("terbit");
+    expect((await tiketDari(p.kode)).map((t) => t.status)).toEqual(["terjual"]);
+    expect((await pembayaranDari(p.kode)).map((b) => [b.referensi, b.status, b.sumberKonfirmasi])).toEqual([[lama, "lunas", "cek_status"], [baru, "dibatalkan", null]]);
+    expect(await db.$count(refund)).toBe(0);
+  });
+
+  it("P-06 pembayaran yang sempat gagal lalu berhasil di gateway (satu order boleh dicoba ulang): tiket tetap terbit", async () => {
+    const p = await pesan(perjalananId, MDN, SDK, ["1A"]);
+    const referensi = await mulaiBayar(p, { metode: "ewallet" });
+    await gagalkanDiGatewayTiruan(referensi);
+    expect(await kirimWebhook(referensi)).toMatchObject({ kode: 200, hasil: "dicatat" });
+    expect((await pembayaranDari(p.kode))[0]!.status).toBe("gagal");
+
+    await bayarDiGatewayTiruan(referensi, { paksa: true });
+    expect(await cekPembayaranTertunda({ sekarang: tambahMenit(new Date(), 6) })).toMatchObject({ terbit: 1, gagal: 0 });
+    expect((await pesananDari(p.kode)).status).toBe("terbit");
+    expect(await hitungTerbit((await pesananDari(p.kode)).id)).toBe(1);
+  });
+
+  it("P-06 halaman pesanan ikut menanyakan percobaan yang sudah tertutup, tetapi jarang", async () => {
+    const p = await pesan(perjalananId, MDN, SDK, ["1A"]);
+    const lama = await mulaiBayar(p, { metode: "va" });
+    await mulaiBayar(p, { metode: "qris" });
+    await bayarDiGatewayTiruan(lama, { paksa: true });
+    // Percobaan lama belum pernah ditanyakan, jadi pemeriksaan pertama dari halaman pesanan menemukannya.
+    expect(await periksaPembayaran(p.pemesan, p.kode)).toMatchObject({ status: "terbit" });
+    expect((await pembayaranDari(p.kode)).find((b) => b.referensi === lama)).toMatchObject({ status: "lunas", sumberKonfirmasi: "cek_status" });
+  });
+
+  it("P-06 percobaan tertutup yang sudah lama lewat batas waktunya tidak ditanyakan lagi", async () => {
+    const p = await pesan(perjalananId, MDN, SDK, ["1A"]);
+    const lama = await mulaiBayar(p, { metode: "va" });
+    await mulaiBayar(p, { metode: "qris" });
+    await batalkanPesanan(p.pemesan, p.kode, { nilaiDisetujui: 0 });
+    // Dua jam kemudian: jendela pantau (90 menit setelah batas bayar) sudah tertutup.
+    expect(await cekPembayaranTertunda({ sekarang: tambahMenit(new Date(), 120) })).toMatchObject({ diperiksa: 0 });
+    expect((await pembayaranDari(p.kode)).map((b) => b.status)).toEqual(["dibatalkan", "dibatalkan"]);
+    expect(lama).toBe(`${p.kode}-1`);
+  });
+});
+
 describe("Batasan basis data untuk pesanan dan pembayaran", () => {
   it("tiket tidak bisa dipindah ke ruas atau perjalanan yang berbeda dari pesanannya", async () => {
     const p = await pesan(perjalananId, MDN, SDK, ["1A"]);

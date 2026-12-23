@@ -35,8 +35,16 @@ type Sumber = "webhook" | "cek_status";
 const DETIK_JEDA_PERIKSA = 4;
 /** Bila gateway tidak bisa dihubungi saat kunci habis, pelepasan kursi ditunda paling lama selama ini. */
 const MENIT_TENGGANG_GATEWAY = 5;
-/** Pembayaran yang sudah kedaluwarsa masih ditanyakan ke gateway selama ini, untuk menangkap dana terlambat. */
+/**
+ * Percobaan bayar yang sudah tertutup (kedaluwarsa, gagal, atau diganti metode lain) masih ditanyakan
+ * ke gateway selama ini setelah batas waktunya, untuk menangkap dana yang tetap masuk. Gateway tidak
+ * selalu bisa menutup transaksi: di Snap Midtrans, satu order boleh dicoba berkali-kali dan halaman
+ * yang metodenya belum dipilih tidak bisa ditutup (docs/rujukan/midtrans.md bagian 14 dan 15).
+ */
 const MENIT_PANTAU_TERLAMBAT = 90;
+/** Percobaan yang sudah tertutup cukup ditanyakan sejarang ini selagi halaman pesanan terbuka. */
+const DETIK_JEDA_PERIKSA_TERTUTUP = 60;
+const STATUS_TERTUTUP = ["kedaluwarsa", "gagal", "dibatalkan"] as const;
 
 // ---------------------------------------------------------------------------
 // Memulai pembayaran
@@ -319,7 +327,7 @@ export async function prosesKabar(kabar: KabarPembayaran, sumber: Sumber, opsi: 
 // Webhook
 // ---------------------------------------------------------------------------
 
-export type JawabanWebhook = { kode: 200 | 401 | 404 | 500; hasil: string; pesananTerbit?: string };
+export type JawabanWebhook = { kode: 200 | 401 | 404 | 503; hasil: string; pesananTerbit?: string };
 
 async function catatNotifikasi(n: { penyedia: string; sidik: string; referensi: string | null; sah: boolean; statusGateway: string | null; hasil: string; keterangan: string | null }): Promise<void> {
   await db
@@ -334,7 +342,9 @@ async function catatNotifikasi(n: { penyedia: string; sidik: string; referensi: 
 /**
  * Menerima notifikasi gateway. Tanda tangan diperiksa adapter sebelum isinya dipercaya;
  * notifikasi yang tanda tangannya salah ditolak dan tidak mengubah apa pun.
- * Jawaban 200 berarti "sudah diterima, jangan kirim lagi"; 500 meminta gateway mengulang.
+ * Jawaban 200 berarti "sudah diterima, jangan kirim lagi"; 503 meminta gateway mengulang. Dipilih 503,
+ * bukan 500, karena Midtrans mengulang 503 empat kali dan 500 hanya sekali (docs/rujukan/midtrans.md
+ * bagian 12). Kabar yang tetap tidak sampai ditangkap cek status berkala.
  */
 export async function terimaNotifikasi(penyedia: string, badanMentah: string, header: Headers): Promise<JawabanWebhook> {
   const gerbang = gerbangBernama(penyedia);
@@ -361,7 +371,7 @@ export async function terimaNotifikasi(penyedia: string, badanMentah: string, he
   } catch (e) {
     console.error(`[webhook] gagal memproses notifikasi ${penyedia} ${kabar.referensi}:`, e);
     await catatNotifikasi({ ...dasar, hasil: "galat", keterangan: e instanceof Error ? e.message.slice(0, 300) : "galat" }).catch(() => {});
-    return { kode: 500, hasil: "galat" };
+    return { kode: 503, hasil: "galat" };
   }
 }
 
@@ -390,28 +400,40 @@ export type StatusSegar = { status: StatusPesanan; pesananTerbit: string | null 
 export async function periksaPembayaran(pemesan: Pemesan, kode: unknown): Promise<StatusSegar> {
   const p = await wajibAksesPesanan(pemesan, kode);
   if (p.status !== "menunggu_bayar" && p.status !== "kedaluwarsa") return { status: p.status, pesananTerbit: null };
-  const [bayar] = await db
+  const lamaTakDiperiksa = (detik: number) => or(isNull(pembayaran.diperiksaPada), lt(pembayaran.diperiksaPada, sql`now() - make_interval(secs => ${detik})`));
+  // Percobaan yang sedang berjalan ditanyakan sering; percobaan lain yang sudah tertutup (gagal atau
+  // diganti metode) tetap ditanyakan, tetapi jarang, karena dananya masih bisa masuk di gateway.
+  const daftar = await db
     .select({ id: pembayaran.id, penyedia: pembayaran.penyedia, referensi: pembayaran.referensi })
     .from(pembayaran)
     .where(
       and(
         eq(pembayaran.pesananId, p.id),
-        inArray(pembayaran.status, ["menunggu", "kedaluwarsa"]),
-        or(isNull(pembayaran.diperiksaPada), lt(pembayaran.diperiksaPada, sql`now() - make_interval(secs => ${DETIK_JEDA_PERIKSA})`)),
+        or(
+          and(inArray(pembayaran.status, ["menunggu", "kedaluwarsa"]), lamaTakDiperiksa(DETIK_JEDA_PERIKSA)),
+          and(
+            inArray(pembayaran.status, ["gagal", "dibatalkan"]),
+            gt(pembayaran.kedaluwarsaPada, sql`now() - make_interval(mins => ${MENIT_PANTAU_TERLAMBAT})`),
+            lamaTakDiperiksa(DETIK_JEDA_PERIKSA_TERTUTUP),
+          ),
+        ),
       ),
     )
     .orderBy(desc(pembayaran.dibuatPada))
-    .limit(1);
-  let hasil: HasilKabar | null = null;
-  if (bayar) {
+    .limit(3);
+  let terbit = false;
+  for (const bayar of daftar) {
     try {
-      hasil = await tanyaGateway(bayar);
+      const hasil = await tanyaGateway(bayar);
+      if (hasil?.hasil === "terbit") terbit = true;
+      // Dana sudah ditemukan: percobaan lain tidak perlu ditanyakan sekarang.
+      if (hasil?.hasil === "terbit" || hasil?.hasil === "refund" || hasil?.hasil === "sudah_lunas") break;
     } catch (e) {
       console.warn(`[pembayaran] cek status ${bayar.referensi} gagal:`, e instanceof Error ? e.message : e);
     }
   }
   const [kini] = await db.select({ status: pesanan.status }).from(pesanan).where(eq(pesanan.id, p.id));
-  return { status: kini?.status ?? p.status, pesananTerbit: hasil?.hasil === "terbit" ? p.id : null };
+  return { status: kini?.status ?? p.status, pesananTerbit: terbit ? p.id : null };
 }
 
 // ---------------------------------------------------------------------------
@@ -469,8 +491,8 @@ export async function lepasKunciKedaluwarsa(opsi: { sekarang?: Date; maks?: numb
 export type HasilCek = { diperiksa: number; terbit: number; refund: number; gagal: number };
 
 /**
- * Cek ulang pembayaran yang notifikasinya mungkin tidak sampai: yang masih menunggu, dan
- * yang baru kedaluwarsa (untuk menangkap dana terlambat).
+ * Cek ulang pembayaran yang notifikasinya mungkin tidak sampai: yang masih menunggu, dan yang
+ * baru tertutup (kedaluwarsa, gagal, atau diganti metode lain) untuk menangkap dana terlambat.
  */
 export async function cekPembayaranTertunda(opsi: { sekarang?: Date; maks?: number } = {}): Promise<HasilCek> {
   const sekarang = opsi.sekarang ?? (await jamBasisData(db));
@@ -482,7 +504,7 @@ export async function cekPembayaranTertunda(opsi: { sekarang?: Date; maks?: numb
       or(
         and(eq(pembayaran.status, "menunggu"), or(isNull(pembayaran.diperiksaPada), lt(pembayaran.diperiksaPada, menitLalu(0.75)))),
         and(
-          eq(pembayaran.status, "kedaluwarsa"),
+          inArray(pembayaran.status, STATUS_TERTUTUP),
           gt(pembayaran.kedaluwarsaPada, menitLalu(MENIT_PANTAU_TERLAMBAT)),
           or(isNull(pembayaran.diperiksaPada), lt(pembayaran.diperiksaPada, menitLalu(5))),
         ),
