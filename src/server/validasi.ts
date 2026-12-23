@@ -80,4 +80,9 @@ export const telepon = z
   .transform((v) => (v.startsWith("0") ? `+62${v.slice(1)}` : v.startsWith("62") ? `+${v}` : v))
   .refine((v) => /^\+628\d{7,12}$/.test(v), "Nomor telepon belum benar, misalnya 0812 3456 7890.");
 
+/** Id yang datang dari klien tidak dipercaya tipenya; pastikan bilangan bulat positif. */
+export function sebagaiId(nilai: unknown): number {
+  return urai(idData, nilai);
+}
+
 export { z };

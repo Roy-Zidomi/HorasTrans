@@ -20,11 +20,13 @@ ALTER TABLE "tiket" ADD CONSTRAINT "tiket_kursi_ruas_tidak_tumpang_tindih"
 --> statement-breakpoint
 
 -- Satu bus tidak boleh berada di dua perjalanan yang waktunya bertabrakan.
+-- DEFERRABLE: saat jadwal diubah, banyak perjalanan bergeser dalam satu transaksi;
+-- pemeriksaan ditunda ke akhir transaksi supaya urutan pembaruan tidak menimbulkan bentrok semu.
 ALTER TABLE "perjalanan" ADD CONSTRAINT "perjalanan_bus_tidak_bentrok"
   EXCLUDE USING gist (
     "bus_id" WITH =,
     tstzrange("berangkat_pada", "tiba_pada", '[)') WITH &&
-  ) WHERE (status <> 'dibatalkan');
+  ) WHERE (status <> 'dibatalkan') DEFERRABLE INITIALLY IMMEDIATE;
 --> statement-breakpoint
 
 -- Log audit hanya bisa ditambah. Satu-satunya perubahan yang diizinkan adalah

@@ -148,8 +148,6 @@ CREATE TABLE "pengguna" (
 	"totp_aktif_pada" timestamp with time zone,
 	"totp_langkah_terakhir" bigint,
 	"versi_sesi" integer DEFAULT 1 NOT NULL,
-	"gagal_masuk" integer DEFAULT 0 NOT NULL,
-	"terkunci_sampai" timestamp with time zone,
 	"masuk_terakhir_pada" timestamp with time zone,
 	"dibuat_pada" timestamp with time zone DEFAULT now() NOT NULL,
 	"diubah_pada" timestamp with time zone DEFAULT now() NOT NULL,

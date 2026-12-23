@@ -1,6 +1,6 @@
 {
-  "id": "5d928a5d-ec1d-44d1-87a2-06f62b8cf0c1",
-  "prevId": "92ada30e-0e70-40d0-bb87-05e11aedea9a",
+  "id": "6e22c71c-a561-4bac-adee-e1b2a6ad8079",
+  "prevId": "4ed7e553-e924-45a1-8a1a-53e4b47db32b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1273,19 +1273,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 1
-        },
-        "gagal_masuk": {
-          "name": "gagal_masuk",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "terkunci_sampai": {
-          "name": "terkunci_sampai",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "masuk_terakhir_pada": {
           "name": "masuk_terakhir_pada",

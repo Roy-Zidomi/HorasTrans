@@ -79,8 +79,6 @@ export const pengguna = pgTable(
     totpLangkahTerakhir: bigint("totp_langkah_terakhir", { mode: "number" }),
     /** Dinaikkan saat sandi, peran, status, atau 2FA berubah; sesi lama langsung tidak berlaku. */
     versiSesi: integer("versi_sesi").notNull().default(1),
-    gagalMasuk: integer("gagal_masuk").notNull().default(0),
-    terkunciSampai: waktu("terkunci_sampai"),
     masukTerakhirPada: waktu("masuk_terakhir_pada"),
     ...cap,
   },
