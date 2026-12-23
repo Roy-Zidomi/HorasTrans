@@ -1,0 +1,79 @@
+"use client";
+
+import { useCallback, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import type { GalatKolom } from "@/lib/galat";
+import type { HasilAksi } from "@/lib/hasil";
+import { Catatan } from "./status";
+
+/**
+ * Mengirim data ke server action dan menampung jawabannya.
+ * `galat` berisi pesan per isian; `pesan` berisi pesan umum.
+ * Setelah galat datang, fokus pindah ke isian pertama yang salah.
+ */
+export function useKirim<M, D>(
+  aksi: (masukan: M) => Promise<HasilAksi<D>>,
+  opsi: { onBerhasil?: (data: D, pesan?: string) => void } = {},
+) {
+  const [tunda, mulai] = useTransition();
+  const [galat, setGalat] = useState<GalatKolom>({});
+  const [pesan, setPesan] = useState<string | null>(null);
+  const refForm = useRef<HTMLFormElement>(null);
+  const onBerhasil = opsi.onBerhasil;
+
+  const kirim = useCallback(
+    (masukan: M) => {
+      mulai(async () => {
+        let hasil: HasilAksi<D>;
+        try {
+          hasil = await aksi(masukan);
+        } catch {
+          hasil = { ok: false, kode: "JARINGAN", pesan: "Tidak tersambung ke server. Periksa koneksi lalu coba lagi." };
+        }
+        if (hasil.ok) {
+          setGalat({});
+          setPesan(null);
+          onBerhasil?.(hasil.data, hasil.pesan);
+          return;
+        }
+        setGalat(hasil.kolom ?? {});
+        setPesan(hasil.pesan);
+        // Tunggu render, lalu arahkan fokus ke isian pertama yang ditandai salah.
+        requestAnimationFrame(() => {
+          const salah = refForm.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+          if (salah) salah.focus();
+          else refForm.current?.querySelector<HTMLElement>('[role="alert"]')?.scrollIntoView({ block: "nearest" });
+        });
+      });
+    },
+    [aksi, onBerhasil],
+  );
+
+  const bersihkan = useCallback(() => {
+    setGalat({});
+    setPesan(null);
+  }, []);
+
+  return { kirim, tunda, galat, pesan, refForm, bersihkan };
+}
+
+/** Pesan galat umum di atas form. */
+export function GalatForm({ pesan }: { pesan: string | null }) {
+  if (!pesan) return null;
+  return (
+    <Catatan jenis="bahaya" peran="alert">
+      {pesan}
+    </Catatan>
+  );
+}
+
+/**
+ * Next.js menyimpan halaman yang ditinggalkan beserta isi formnya. Form tambah dan ubah
+ * harus mulai bersih setiap kali dibuka, jadi isinya dipasang ulang saat halaman disembunyikan.
+ */
+export function SegarSaatKembali({ children }: { children: ReactNode }) {
+  const [kunci, setKunci] = useState(0);
+  useLayoutEffect(() => {
+    return () => setKunci((k) => k + 1);
+  }, []);
+  return <div key={kunci} className="contents">{children}</div>;
+}

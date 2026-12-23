@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+/*
+ * Token desain Horas Trans. Arah: teliti, tenang, lugas, seperti papan keberangkatan loket.
+ * - Permukaan dan teks memakai satu tangga netral yang sedikit hangat.
+ * - Satu aksen (hijau pinus dataran tinggi) hanya untuk pilihan aktif dan penanda rute.
+ * - Aksi utama memakai warna tinta, bukan aksen.
+ * Rincian dan alasannya ada di docs/KEPUTUSAN.md.
+ */
+@theme {
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "Cascadia Mono", Menlo, monospace;
+
+  --color-latar: #fafaf9;
+  --color-permukaan: #ffffff;
+  --color-timbul: #f4f4f2;
+  --color-tinta: #1c1917;
+  --color-tinta-lunak: #35312d;
+  --color-tinta-kedua: #57534e;
+  --color-tinta-redup: #6b6560;
+  --color-garis: rgb(28 25 23 / 0.1);
+  --color-garis-kuat: rgb(28 25 23 / 0.16);
+  /* Batas isian minimal 3:1 terhadap putih (WCAG 1.4.11). */
+  --color-garis-isian: #8a837d;
+
+  --color-aksen: #17614a;
+  --color-aksen-tua: #114a38;
+  --color-aksen-lembut: #e7f0ec;
+
+  --color-bahaya: #b42318;
+  --color-bahaya-tua: #8f1c13;
+  --color-bahaya-lembut: #fdefed;
+  --color-waspada: #7a4d00;
+  --color-waspada-lembut: #fbf3df;
+
+  --text-badan: 0.9375rem;
+  --text-badan--line-height: 1.375rem;
+  --text-judul: 1.5rem;
+  --text-judul--line-height: 1.875rem;
+  --text-angka: 1.75rem;
+  --text-angka--line-height: 2rem;
+
+  --radius-kontrol: 8px;
+  --radius-kartu: 12px;
+  --radius-panel: 16px;
+
+  --shadow-kecil: 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-apung: 0 8px 24px rgb(0 0 0 / 0.08);
+
+  --ease-keluar: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-masuk: masuk 320ms var(--ease-keluar) both;
+  --animate-putar: spin 900ms linear infinite;
+
+  @keyframes masuk {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--color-latar);
+    color: var(--color-tinta);
+    font-family: var(--font-sans);
+    font-size: var(--text-badan);
+    line-height: var(--text-badan--line-height);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Satu gaya fokus untuk semua kontrol, terlihat jelas bagi pengguna papan ketik. */
+  :focus-visible {
+    outline: 2px solid var(--color-aksen);
+    outline-offset: 2px;
+  }
+
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+
+  dialog {
+    color: inherit;
+  }
+
+  dialog::backdrop {
+    background: rgb(28 25 23 / 0.45);
+  }
+
+  dialog[open] {
+    animation: masuk 220ms var(--ease-keluar) both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
