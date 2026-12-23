@@ -5,7 +5,8 @@ import { signIn, signOut } from "@/auth";
 import type { HasilAksi } from "@/lib/hasil";
 import { jawabGalat } from "@/server/aksi";
 import { gantiSandiAwal, konfirmasiDaftarTotp, MENIT_TANTANGAN, mulaiMasuk, verifikasiKode, type Tahap } from "@/server/auth/masuk";
-import { alamatIp, tujuanAman } from "@/server/sesi";
+import { tujuanAman } from "@/lib/tujuan";
+import { alamatIp } from "@/server/sesi";
 
 const COOKIE = "ht_tantangan";
 

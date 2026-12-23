@@ -7,7 +7,8 @@ import { KerangkaForm } from "@/komponen/ui/tata";
 import { satu } from "@/lib/daftar";
 import { NAMA_PO } from "@/lib/merek";
 import { bacaTantangan, type Tahap } from "@/server/auth/masuk";
-import { ambilAktor, tujuanAman } from "@/server/sesi";
+import { tujuanAman } from "@/lib/tujuan";
+import { ambilAktor } from "@/server/sesi";
 import { BingkaiMasuk } from "../bingkai";
 import { FormDaftarTotp, FormGantiSandi, FormKode, LanjutTanpaKode } from "./form-verifikasi";
 

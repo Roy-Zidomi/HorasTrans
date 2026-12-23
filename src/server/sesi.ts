@@ -57,11 +57,3 @@ export async function wajibHalaman(izin: Izin, kembali?: string): Promise<Aktor>
   if (!punyaIzin(aktor, izin)) redirect("/staf/tanpa-akses");
   return aktor;
 }
-
-/** Tujuan setelah login harus jalur lokal di area staf; selain itu diabaikan. */
-export function tujuanAman(kembali: string | null | undefined): string {
-  if (kembali && /^\/(admin|staf)(\/[A-Za-z0-9\-_/]*)?(\?[A-Za-z0-9\-_=&%.]*)?$/.test(kembali) && !kembali.startsWith("/staf/masuk")) {
-    return kembali;
-  }
-  return "/staf";
-}
