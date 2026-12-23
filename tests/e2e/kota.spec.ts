@@ -3,7 +3,7 @@
  * dengan pencarian, saringan, pesan galat di kolom, dan aturan "dinonaktifkan, bukan dihapus".
  */
 import { expect, test } from "@playwright/test";
-import { hitung, isian, kueri, tampak, tungguPemberitahuan } from "./bantuan";
+import { hitung, isian, kosongkanPenjualan, kueri, tampak, tungguPemberitahuan } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
 
 test.use({ storageState: berkasSesi("admin") });
@@ -54,6 +54,12 @@ test.describe("O-02 panel admin: kota dan titik naik", () => {
   });
 
   test("kota yang dipakai rute dinonaktifkan, bukan dihapus, lalu bisa diaktifkan lagi", async ({ page }) => {
+    // Prasyarat: belum ada tiket aktif yang naik atau turun di Sidikalang. Tes penjualan berjalan lebih
+    // dulu dan meninggalkan pesanan di kota ini, dan kota bertiket aktif memang ditolak (diuji di
+    // tests/integrasi/panel-admin.test.ts). Yang diuji di sini adalah jalur "dipakai rute, belum bertiket".
+    await kosongkanPenjualan();
+    expect(await hitung("SELECT count(*)::int AS n FROM tiket WHERE status IN ('terkunci', 'terjual')")).toBe(0);
+
     await page.goto("/admin/kota?q=Sidikalang");
     await page.getByRole("button", { name: "Hapus" }).click();
 
