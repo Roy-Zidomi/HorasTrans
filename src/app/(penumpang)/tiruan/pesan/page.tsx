@@ -41,7 +41,7 @@ async function Isi() {
         <li key={p.id} className="flex flex-col gap-3 rounded-kartu border border-garis bg-permukaan p-4 md:p-5">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <p className="text-sm text-tinta-kedua">
-              <span className="font-medium text-tinta">{NAMA_KANAL[p.kanal]}</span> ke <span className="font-mono text-tinta">{p.tujuan}</span> · {formatTanggalJam(p.dibuatPada)} WIB
+              <span className="font-medium text-tinta">{NAMA_KANAL[p.kanal]}</span> ke <span className="font-mono text-tinta">{p.tujuan}</span> · {formatTanggalJam(p.dibuatPada)}
             </p>
             {p.berhasil ? <Status jenis="aktif">Terkirim</Status> : <Status jenis="batal">Gagal (ditiru)</Status>}
           </div>

@@ -56,7 +56,7 @@ function Tingkatan({ p, r }: { p: PratinjauBatal; r: RincianPesanan }) {
           Aturan refund
         </h2>
         <p className="text-sm text-tinta-kedua">
-          Batas waktu dihitung dari jam berangkat di {r.kotaNaik.nama}: <span className="font-mono text-tinta">{formatTanggalJam(p.berangkatPada)}</span> WIB. Persentase dihitung dari harga tiket.
+          Batas waktu dihitung dari jam berangkat di {r.kotaNaik.nama}: <span className="font-mono text-tinta">{formatTanggalJam(p.berangkatPada)}</span>. Persentase dihitung dari harga tiket.
         </p>
       </div>
       <ul className="flex flex-col divide-y divide-garis rounded-kartu border border-garis bg-permukaan">

@@ -31,7 +31,7 @@ async function Isi({ params }: PageProps<"/tiruan/bayar/[referensi]">) {
             ["Nilai", <span key="n" className="font-mono">{formatRupiah(t.nilai)}</span>],
             ["Metode", t.metode],
             ["Status di gateway", LABEL_STATUS[t.status] ?? t.status],
-            ["Batas bayar", `${formatTanggalJam(t.kedaluwarsaPada)} WIB${lewat ? " (sudah lewat)" : ""}`],
+            ["Batas bayar", `${formatTanggalJam(t.kedaluwarsaPada)}${lewat ? " (sudah lewat)" : ""}`],
           ] as const
         ).map(([label, nilai]) => (
           <div key={label} className="flex items-baseline justify-between gap-4 py-2">

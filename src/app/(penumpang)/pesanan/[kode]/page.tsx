@@ -126,7 +126,7 @@ function Harga({ r }: { r: RincianPesanan }) {
         </div>
         {r.dibayarPada && (
           <Baris label="Dibayar">
-            {formatTanggalJam(r.dibayarPada)} WIB{r.metodeLunas ? ` · ${LABEL_METODE[r.metodeLunas]}` : ""}
+            {formatTanggalJam(r.dibayarPada)}{r.metodeLunas ? ` · ${LABEL_METODE[r.metodeLunas]}` : ""}
           </Baris>
         )}
       </dl>
