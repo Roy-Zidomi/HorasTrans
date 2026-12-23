@@ -209,6 +209,30 @@ export async function lepasKunciPerjalanan(
   return berubah.map((p) => p.id);
 }
 
+/**
+ * Kursi yang saat ini benar-benar dipegang orang lain pada ruas yang tumpang tindih: terjual, atau
+ * terkunci dan kuncinya belum habis. Tidak butuh kunci perjalanan dan hanya membaca data yang sudah
+ * tersimpan, jadi dipakai sebagai pemeriksaan awal sebelum antre kunci: saat ratusan orang berebut,
+ * yang jelas kalah dijawab saat itu juga dan yang antre hanya yang masih punya peluang.
+ * Keputusan akhir tetap di `kursiBentrok` di bawah kunci perjalanan. Tanpa `sekarang`, jam basis data yang dipakai.
+ */
+export async function kursiDipegang(dbx: DbAtauTx, p: { perjalananId: number; urutanNaik: number; urutanTurun: number; kursi: string[] }, sekarang: Date | null): Promise<string[]> {
+  if (p.kursi.length === 0) return [];
+  const saat = sekarang ? sql`${sekarang.toISOString()}::timestamptz` : sql`clock_timestamp()`;
+  const dipegang = await dbx
+    .selectDistinct({ nomor: tiket.nomorKursi })
+    .from(tiket)
+    .where(
+      and(
+        eq(tiket.perjalananId, p.perjalananId),
+        inArray(tiket.nomorKursi, p.kursi),
+        sql`(${tiket.status} = 'terjual' OR (${tiket.status} = 'terkunci' AND ${tiket.kunciKedaluwarsaPada} > ${saat}))`,
+        sql`${tiket.ruas} && int4range(${p.urutanNaik}, ${p.urutanTurun})`,
+      ),
+    );
+  return dipegang.map((b) => b.nomor).sort();
+}
+
 /** Kursi yang masih dipegang tiket aktif lain pada ruas yang tumpang tindih. */
 export async function kursiBentrok(tx: Tx, p: { perjalananId: number; urutanNaik: number; urutanTurun: number; kursi: string[]; kecualiPesananId?: string }): Promise<string[]> {
   if (p.kursi.length === 0) return [];

@@ -26,7 +26,7 @@ import { email as skemaEmail, idPilihan, telepon as skemaTelepon, urai, z } from
 import { akunPenumpang, wajibAksesPesanan, type BuktiAkses, type Pemesan } from "./akses";
 import { prosesKabar } from "./pembayaran";
 import { muatRincian, type RincianPesanan } from "./rincian";
-import { aturanJual, jamBasisData, kunciPemesan, kunciPerjalanan, kursiBentrok, lepasKunciPerjalanan, muatRuas } from "./ruas";
+import { aturanJual, jamBasisData, kunciPemesan, kunciPerjalanan, kursiBentrok, kursiDipegang, lepasKunciPerjalanan, muatRuas } from "./ruas";
 import { tarifBerlaku } from "./tarif";
 
 // ---------------------------------------------------------------------------
@@ -137,6 +137,12 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
     return { kode: kembar.kodeBooking, versiAkses: kembar.versiAkses, batasBayarPada: kembar.batasBayarPada, total: kembar.total };
   }
 
+  // Pemeriksaan awal tanpa antre: kursi yang jelas masih dipegang orang lain ditolak saat ini juga.
+  // Yang lolos tetap diperiksa lagi di bawah kunci perjalanan; di sanalah keputusan akhirnya.
+  const nomor = data.penumpang.map((p) => p.kursi).sort();
+  const dipegang = await kursiDipegang(tx, { perjalananId: data.perjalananId, urutanNaik: data.urutanNaik, urutanTurun: data.urutanTurun, kursi: nomor }, opsi.sekarang ?? null);
+  if (dipegang.length > 0) throw new GalatKursiDiambil(dipegang);
+
   await kunciPerjalanan(tx, data.perjalananId);
   const sekarang = opsi.sekarang ?? (await jamBasisData(tx));
 
@@ -166,7 +172,6 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
   if (!turun || !turun.aktif || turun.kotaId !== ruas.kotaTurun.id) kolom.titikTurunId = [`Pilih titik turun di ${ruas.kotaTurun.nama}.`];
   if (Object.keys(kolom).length > 0) throw new GalatValidasi(kolom);
 
-  const nomor = data.penumpang.map((p) => p.kursi).sort();
   const ada = await tx
     .select({ nomor: kursi.nomor })
     .from(kursi)
