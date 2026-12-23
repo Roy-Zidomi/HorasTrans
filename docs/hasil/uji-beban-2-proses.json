@@ -1,5 +1,5 @@
 {
-  "dijalankanPada": "2026-12-23T10:12:59.137Z",
+  "dijalankanPada": "2026-12-23T11:24:51.784Z",
   "pengguna": 500,
   "benih": 20261223,
   "prosesServer": 2,
@@ -44,11 +44,11 @@
         ],
         [
           "pesanan dibuat",
-          "36"
+          "42"
         ],
         [
           "ditolak, kursi diambil orang lain",
-          "464"
+          "458"
         ],
         [
           "galat lain",
@@ -56,18 +56,18 @@
         ],
         [
           "kursi yang terkunci",
-          "55"
+          "62"
         ],
         [
           "lama sampai semua terjawab",
-          "5,42 dtk (median 4,95 dtk, persentil 95 5,32 dtk, terlama 5,37 dtk)"
+          "5,07 dtk (median 4,61 dtk, persentil 95 4,94 dtk, terlama 5,01 dtk)"
         ]
       ],
       "periksa": [
         {
           "nama": "ada pesanan yang berhasil",
           "lolos": true,
-          "rincian": "36"
+          "rincian": "42"
         },
         {
           "nama": "nol kursi ganda",
@@ -77,22 +77,22 @@
         {
           "nama": "isi tiap potongan jalan tidak melebihi 28 kursi",
           "lolos": true,
-          "rincian": "26, 26, 22"
+          "rincian": "24, 25, 25"
         },
         {
           "nama": "tiap pesanan memegang persis kursi yang diminta, dengan harga dari server",
           "lolos": true,
-          "rincian": "36 dari 36"
+          "rincian": "42 dari 42"
         },
         {
           "nama": "tidak ada pesanan tersimpan tanpa jawaban berhasil",
           "lolos": true,
-          "rincian": "36 pesanan baru di basis data, 36 jawaban berhasil"
+          "rincian": "42 pesanan baru di basis data, 42 jawaban berhasil"
         },
         {
           "nama": "tiap penolakan menyebut kursi yang memang dipegang orang lain",
           "lolos": true,
-          "rincian": "464 dari 464"
+          "rincian": "458 dari 458"
         },
         {
           "nama": "tidak ada galat selain kursi diambil orang lain",
@@ -126,7 +126,7 @@
         ],
         [
           "lama sampai semua terjawab",
-          "3,01 dtk (median 2,47 dtk, persentil 95 2,96 dtk, terlama 2,98 dtk)"
+          "3,01 dtk (median 2,51 dtk, persentil 95 2,97 dtk, terlama 2,99 dtk)"
         ]
       ],
       "periksa": [
@@ -172,46 +172,46 @@
       "angka": [
         [
           "pesanan yang dibayar",
-          "18"
+          "21"
         ],
         [
           "pesanan yang dibiarkan",
-          "18"
+          "21"
         ],
         [
           "notifikasi webhook terkirim",
-          "54"
+          "63"
         ],
         [
           "lama sampai semua selesai",
-          "2,02 dtk"
+          "2,43 dtk"
         ]
       ],
       "periksa": [
         {
           "nama": "semua langkah pembayaran terjawab",
           "lolos": true,
-          "rincian": "18 dari 18"
+          "rincian": "21 dari 21"
         },
         {
           "nama": "webhook menjawab 200 untuk tiap notifikasi, termasuk yang berulang",
           "lolos": true,
-          "rincian": "54 dari 54"
+          "rincian": "63 dari 63"
         },
         {
           "nama": "tiap pesanan yang dibayar terbit dengan semua kursinya terjual",
           "lolos": true,
-          "rincian": "18 dari 18"
+          "rincian": "21 dari 21"
         },
         {
           "nama": "tiga notifikasi tetap satu pembayaran lunas, satu penerbitan, satu pasang kiriman e-tiket",
           "lolos": true,
-          "rincian": "18 dari 18"
+          "rincian": "21 dari 21"
         },
         {
           "nama": "pesanan yang tidak dibayar tetap menunggu pembayaran",
           "lolos": true,
-          "rincian": "18 dari 18"
+          "rincian": "21 dari 21"
         },
         {
           "nama": "nol kursi ganda",
@@ -229,11 +229,11 @@
         ],
         [
           "pesanan dibuat",
-          "22"
+          "23"
         ],
         [
           "ditolak, kursi diambil orang lain",
-          "478"
+          "477"
         ],
         [
           "galat lain",
@@ -241,28 +241,28 @@
         ],
         [
           "kursi yang terkunci",
-          "30"
+          "31"
         ],
         [
           "lama sampai semua terjawab",
-          "3,13 dtk (median 2,77 dtk, persentil 95 3,04 dtk, terlama 3,10 dtk)"
+          "3,01 dtk (median 2,60 dtk, persentil 95 2,96 dtk, terlama 3,00 dtk)"
         ]
       ],
       "periksa": [
         {
           "nama": "kursi yang kuncinya habis bisa dipesan lagi",
           "lolos": true,
-          "rincian": "22 pesanan baru"
+          "rincian": "23 pesanan baru"
         },
         {
           "nama": "pesanan yang tidak dibayar menjadi kedaluwarsa dan kursinya lepas",
           "lolos": true,
-          "rincian": "18 dari 18"
+          "rincian": "21 dari 21"
         },
         {
           "nama": "kursi yang sudah terjual tetap milik pembelinya",
           "lolos": true,
-          "rincian": "29 tiket terjual, sama seperti sebelum gelombang ini"
+          "rincian": "34 tiket terjual, sama seperti sebelum gelombang ini"
         },
         {
           "nama": "nol kursi ganda",
@@ -272,22 +272,22 @@
         {
           "nama": "isi tiap potongan jalan tidak melebihi 28 kursi",
           "lolos": true,
-          "rincian": "23, 27, 26"
+          "rincian": "25, 26, 23"
         },
         {
           "nama": "tiap pesanan memegang persis kursi yang diminta, dengan harga dari server",
           "lolos": true,
-          "rincian": "22 dari 22"
+          "rincian": "23 dari 23"
         },
         {
           "nama": "tidak ada pesanan tersimpan tanpa jawaban berhasil",
           "lolos": true,
-          "rincian": "22 pesanan baru di basis data, 22 jawaban berhasil"
+          "rincian": "23 pesanan baru di basis data, 23 jawaban berhasil"
         },
         {
           "nama": "tiap penolakan menyebut kursi yang memang dipegang orang lain",
           "lolos": true,
-          "rincian": "478 dari 478"
+          "rincian": "477 dari 477"
         },
         {
           "nama": "tidak ada galat selain kursi diambil orang lain",

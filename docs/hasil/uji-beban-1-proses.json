@@ -1,5 +1,5 @@
 {
-  "dijalankanPada": "2026-12-23T10:12:39.280Z",
+  "dijalankanPada": "2026-12-23T11:24:32.599Z",
   "pengguna": 500,
   "benih": 20261223,
   "prosesServer": 1,
@@ -44,11 +44,11 @@
         ],
         [
           "pesanan dibuat",
-          "37"
+          "38"
         ],
         [
           "ditolak, kursi diambil orang lain",
-          "463"
+          "462"
         ],
         [
           "galat lain",
@@ -56,18 +56,18 @@
         ],
         [
           "kursi yang terkunci",
-          "65"
+          "58"
         ],
         [
           "lama sampai semua terjawab",
-          "7,08 dtk (median 6,65 dtk, persentil 95 6,99 dtk, terlama 7,04 dtk)"
+          "7,27 dtk (median 6,84 dtk, persentil 95 7,20 dtk, terlama 7,23 dtk)"
         ]
       ],
       "periksa": [
         {
           "nama": "ada pesanan yang berhasil",
           "lolos": true,
-          "rincian": "37"
+          "rincian": "38"
         },
         {
           "nama": "nol kursi ganda",
@@ -77,22 +77,22 @@
         {
           "nama": "isi tiap potongan jalan tidak melebihi 28 kursi",
           "lolos": true,
-          "rincian": "27, 25, 22"
+          "rincian": "27, 25, 25"
         },
         {
           "nama": "tiap pesanan memegang persis kursi yang diminta, dengan harga dari server",
           "lolos": true,
-          "rincian": "37 dari 37"
+          "rincian": "38 dari 38"
         },
         {
           "nama": "tidak ada pesanan tersimpan tanpa jawaban berhasil",
           "lolos": true,
-          "rincian": "37 pesanan baru di basis data, 37 jawaban berhasil"
+          "rincian": "38 pesanan baru di basis data, 38 jawaban berhasil"
         },
         {
           "nama": "tiap penolakan menyebut kursi yang memang dipegang orang lain",
           "lolos": true,
-          "rincian": "463 dari 463"
+          "rincian": "462 dari 462"
         },
         {
           "nama": "tidak ada galat selain kursi diambil orang lain",
@@ -126,7 +126,7 @@
         ],
         [
           "lama sampai semua terjawab",
-          "4,97 dtk (median 4,63 dtk, persentil 95 4,92 dtk, terlama 4,96 dtk)"
+          "4,58 dtk (median 4,25 dtk, persentil 95 4,52 dtk, terlama 4,55 dtk)"
         ]
       ],
       "periksa": [
@@ -176,7 +176,7 @@
         ],
         [
           "pesanan yang dibiarkan",
-          "18"
+          "19"
         ],
         [
           "notifikasi webhook terkirim",
@@ -184,7 +184,7 @@
         ],
         [
           "lama sampai semua selesai",
-          "2,88 dtk"
+          "2,52 dtk"
         ]
       ],
       "periksa": [
@@ -211,7 +211,7 @@
         {
           "nama": "pesanan yang tidak dibayar tetap menunggu pembayaran",
           "lolos": true,
-          "rincian": "18 dari 18"
+          "rincian": "19 dari 19"
         },
         {
           "nama": "nol kursi ganda",
@@ -229,11 +229,11 @@
         ],
         [
           "pesanan dibuat",
-          "19"
+          "24"
         ],
         [
           "ditolak, kursi diambil orang lain",
-          "481"
+          "476"
         ],
         [
           "galat lain",
@@ -241,28 +241,28 @@
         ],
         [
           "kursi yang terkunci",
-          "25"
+          "31"
         ],
         [
           "lama sampai semua terjawab",
-          "5,16 dtk (median 4,82 dtk, persentil 95 5,13 dtk, terlama 5,15 dtk)"
+          "5,30 dtk (median 4,96 dtk, persentil 95 5,27 dtk, terlama 5,29 dtk)"
         ]
       ],
       "periksa": [
         {
           "nama": "kursi yang kuncinya habis bisa dipesan lagi",
           "lolos": true,
-          "rincian": "19 pesanan baru"
+          "rincian": "24 pesanan baru"
         },
         {
           "nama": "pesanan yang tidak dibayar menjadi kedaluwarsa dan kursinya lepas",
           "lolos": true,
-          "rincian": "18 dari 18"
+          "rincian": "19 dari 19"
         },
         {
           "nama": "kursi yang sudah terjual tetap milik pembelinya",
           "lolos": true,
-          "rincian": "37 tiket terjual, sama seperti sebelum gelombang ini"
+          "rincian": "29 tiket terjual, sama seperti sebelum gelombang ini"
         },
         {
           "nama": "nol kursi ganda",
@@ -272,22 +272,22 @@
         {
           "nama": "isi tiap potongan jalan tidak melebihi 28 kursi",
           "lolos": true,
-          "rincian": "25, 28, 25"
+          "rincian": "25, 25, 27"
         },
         {
           "nama": "tiap pesanan memegang persis kursi yang diminta, dengan harga dari server",
           "lolos": true,
-          "rincian": "19 dari 19"
+          "rincian": "24 dari 24"
         },
         {
           "nama": "tidak ada pesanan tersimpan tanpa jawaban berhasil",
           "lolos": true,
-          "rincian": "19 pesanan baru di basis data, 19 jawaban berhasil"
+          "rincian": "24 pesanan baru di basis data, 24 jawaban berhasil"
         },
         {
           "nama": "tiap penolakan menyebut kursi yang memang dipegang orang lain",
           "lolos": true,
-          "rincian": "481 dari 481"
+          "rincian": "476 dari 476"
         },
         {
           "nama": "tidak ada galat selain kursi diambil orang lain",

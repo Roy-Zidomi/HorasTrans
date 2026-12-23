@@ -8,17 +8,17 @@ Gerbang Tahap 2: uji beban 500 pengguna bersamaan yang berebut kursi pada perjal
 | --- | --- | --- |
 | Pemeriksaan lolos | 33 dari 33 | 33 dari 33 |
 | Kursi ganda | 0 | 0 |
-| Rebutan acak, 500 pengguna | 37 pesanan, 463 ditolak | 36 pesanan, 464 ditolak |
+| Rebutan acak, 500 pengguna | 38 pesanan, 462 ditolak | 42 pesanan, 458 ditolak |
 | Semua meminta kursi 1A dan 1B, 500 pengguna | 1 pesanan, 499 ditolak | 1 pesanan, 499 ditolak |
-| Pembayaran bersamaan, tiap webhook tiga kali | 19 dibayar, 57 notifikasi, 19 terbit | 18 dibayar, 54 notifikasi, 18 terbit |
-| Setelah kunci habis, 500 pengguna baru | 19 pesanan, 481 ditolak | 22 pesanan, 478 ditolak |
+| Pembayaran bersamaan, tiap webhook tiga kali | 19 dibayar, 57 notifikasi, 19 terbit | 21 dibayar, 63 notifikasi, 21 terbit |
+| Setelah kunci habis, 500 pengguna baru | 24 pesanan, 476 ditolak | 23 pesanan, 477 ditolak |
 | Jawaban selain "berhasil" atau "kursi diambil orang lain" | 0 | 0 |
-| Lama sampai 500 permintaan terjawab | 5,0 sampai 7,1 detik | 3,0 sampai 5,4 detik |
+| Lama sampai 500 permintaan terjawab | 4,6 sampai 7,3 detik | 3,0 sampai 5,1 detik |
 
 - Skrip: [`scripts/uji-beban.ts`](../scripts/uji-beban.ts), dijalankan dengan `npm run uji:beban`.
 - Keluaran asli kedua jalan: [`hasil/uji-beban-1-proses.txt`](hasil/uji-beban-1-proses.txt) dan [`hasil/uji-beban-2-proses.txt`](hasil/uji-beban-2-proses.txt), beserta laporan JSON di folder yang sama.
 
-Pada hari itu skrip ini dijalankan empat kali dengan 500 pengguna (dua percobaan, lalu dua jalan resmi pada kode akhir). Keempatnya lolos. Yang disimpan di repo adalah dua jalan resmi.
+Pada hari itu skrip ini dijalankan enam kali dengan 500 pengguna: dua percobaan, dua jalan pada kode sebelum perbaikan terakhir (K-169 dan K-172 di [KEPUTUSAN.md](KEPUTUSAN.md)), lalu dua jalan resmi pada kode akhir. Keenamnya lolos dengan nol kursi ganda. Yang disimpan di repo adalah dua jalan resmi.
 
 ## Apa yang dijalankan
 
@@ -91,7 +91,7 @@ Kode keluar 0 berarti semua pemeriksaan lolos. Alamat basis data bisa diganti de
 
 ```text
 Uji beban HTTP Horas Trans: 500 pengguna virtual per gelombang, benih acak 20261223
-Dijalankan 23 Des 2026, 17.12 WIB
+Dijalankan 23 Des 2026, 18.24 WIB
 Mesin: 13th Gen Intel(R) Core(TM) i5-13450HX (16 inti logis), RAM 28 GB, Windows_NT 10.0.26300
 
 Menyiapkan basis data horastrans_beban: dibuat ulang, migrasi, data contoh
@@ -105,17 +105,17 @@ Tahap 0. Uji diri pemeriksa kursi ganda
 
 Tahap 1. Rebutan acak pada perjalanan 181, Kualanamu ke Dolok Sanggul, berangkat 24 Des 2026, 12.00 WIB, 28 kursi
   permintaan bersamaan               500
-  pesanan dibuat                     37
-  ditolak, kursi diambil orang lain  463
+  pesanan dibuat                     38
+  ditolak, kursi diambil orang lain  462
   galat lain                         0
-  kursi yang terkunci                65
-  lama sampai semua terjawab         7,08 dtk (median 6,65 dtk, persentil 95 6,99 dtk, terlama 7,04 dtk)
-  [lolos] ada pesanan yang berhasil: 37
+  kursi yang terkunci                58
+  lama sampai semua terjawab         7,27 dtk (median 6,84 dtk, persentil 95 7,20 dtk, terlama 7,23 dtk)
+  [lolos] ada pesanan yang berhasil: 38
   [lolos] nol kursi ganda: kueri SQL 0, hitung ulang di skrip 0
-  [lolos] isi tiap potongan jalan tidak melebihi 28 kursi: 27, 25, 22
-  [lolos] tiap pesanan memegang persis kursi yang diminta, dengan harga dari server: 37 dari 37
-  [lolos] tidak ada pesanan tersimpan tanpa jawaban berhasil: 37 pesanan baru di basis data, 37 jawaban berhasil
-  [lolos] tiap penolakan menyebut kursi yang memang dipegang orang lain: 463 dari 463
+  [lolos] isi tiap potongan jalan tidak melebihi 28 kursi: 27, 25, 25
+  [lolos] tiap pesanan memegang persis kursi yang diminta, dengan harga dari server: 38 dari 38
+  [lolos] tidak ada pesanan tersimpan tanpa jawaban berhasil: 38 pesanan baru di basis data, 38 jawaban berhasil
+  [lolos] tiap penolakan menyebut kursi yang memang dipegang orang lain: 462 dari 462
   [lolos] tidak ada galat selain kursi diambil orang lain: 0
 
 Tahap 2. Semua pengguna meminta kursi 1A dan 1B untuk Kualanamu ke Dolok Sanggul pada perjalanan 362, Kualanamu ke Dolok Sanggul, berangkat 24 Des 2026, 20.30 WIB, 28 kursi
@@ -124,7 +124,7 @@ Tahap 2. Semua pengguna meminta kursi 1A dan 1B untuk Kualanamu ke Dolok Sanggul
   ditolak, kursi diambil orang lain  499
   galat lain                         0
   kursi yang terkunci                2
-  lama sampai semua terjawab         4,97 dtk (median 4,63 dtk, persentil 95 4,92 dtk, terlama 4,96 dtk)
+  lama sampai semua terjawab         4,58 dtk (median 4,25 dtk, persentil 95 4,52 dtk, terlama 4,55 dtk)
   [lolos] tepat satu pengguna yang mendapat kursinya: 1
   [lolos] nol kursi ganda: kueri SQL 0, hitung ulang di skrip 0
   [lolos] isi tiap potongan jalan tidak melebihi 28 kursi: 2, 2, 2
@@ -135,31 +135,31 @@ Tahap 2. Semua pengguna meminta kursi 1A dan 1B untuk Kualanamu ke Dolok Sanggul
 
 Tahap 3. Separuh pemenang tahap 1 membayar bersamaan; notifikasi webhook tiap pembayaran datang tiga kali
   pesanan yang dibayar         19
-  pesanan yang dibiarkan       18
+  pesanan yang dibiarkan       19
   notifikasi webhook terkirim  57
-  lama sampai semua selesai    2,88 dtk
+  lama sampai semua selesai    2,52 dtk
   [lolos] semua langkah pembayaran terjawab: 19 dari 19
   [lolos] webhook menjawab 200 untuk tiap notifikasi, termasuk yang berulang: 57 dari 57
   [lolos] tiap pesanan yang dibayar terbit dengan semua kursinya terjual: 19 dari 19
   [lolos] tiga notifikasi tetap satu pembayaran lunas, satu penerbitan, satu pasang kiriman e-tiket: 19 dari 19
-  [lolos] pesanan yang tidak dibayar tetap menunggu pembayaran: 18 dari 18
+  [lolos] pesanan yang tidak dibayar tetap menunggu pembayaran: 19 dari 19
   [lolos] nol kursi ganda: kueri SQL 0
 
 Tahap 4. Kunci yang tidak dibayar habis, lalu 500 pengguna baru berebut lagi pada perjalanan 181
   permintaan bersamaan               500
-  pesanan dibuat                     19
-  ditolak, kursi diambil orang lain  481
+  pesanan dibuat                     24
+  ditolak, kursi diambil orang lain  476
   galat lain                         0
-  kursi yang terkunci                25
-  lama sampai semua terjawab         5,16 dtk (median 4,82 dtk, persentil 95 5,13 dtk, terlama 5,15 dtk)
-  [lolos] kursi yang kuncinya habis bisa dipesan lagi: 19 pesanan baru
-  [lolos] pesanan yang tidak dibayar menjadi kedaluwarsa dan kursinya lepas: 18 dari 18
-  [lolos] kursi yang sudah terjual tetap milik pembelinya: 37 tiket terjual, sama seperti sebelum gelombang ini
+  kursi yang terkunci                31
+  lama sampai semua terjawab         5,30 dtk (median 4,96 dtk, persentil 95 5,27 dtk, terlama 5,29 dtk)
+  [lolos] kursi yang kuncinya habis bisa dipesan lagi: 24 pesanan baru
+  [lolos] pesanan yang tidak dibayar menjadi kedaluwarsa dan kursinya lepas: 19 dari 19
+  [lolos] kursi yang sudah terjual tetap milik pembelinya: 29 tiket terjual, sama seperti sebelum gelombang ini
   [lolos] nol kursi ganda: kueri SQL 0, hitung ulang di skrip 0
-  [lolos] isi tiap potongan jalan tidak melebihi 28 kursi: 25, 28, 25
-  [lolos] tiap pesanan memegang persis kursi yang diminta, dengan harga dari server: 19 dari 19
-  [lolos] tidak ada pesanan tersimpan tanpa jawaban berhasil: 19 pesanan baru di basis data, 19 jawaban berhasil
-  [lolos] tiap penolakan menyebut kursi yang memang dipegang orang lain: 481 dari 481
+  [lolos] isi tiap potongan jalan tidak melebihi 28 kursi: 25, 25, 27
+  [lolos] tiap pesanan memegang persis kursi yang diminta, dengan harga dari server: 24 dari 24
+  [lolos] tidak ada pesanan tersimpan tanpa jawaban berhasil: 24 pesanan baru di basis data, 24 jawaban berhasil
+  [lolos] tiap penolakan menyebut kursi yang memang dipegang orang lain: 476 dari 476
   [lolos] tidak ada galat selain kursi diambil orang lain: 0
 
 Penutup
@@ -169,7 +169,7 @@ Penutup
 HASIL: LOLOS. 33 pemeriksaan lolos, nol kursi ganda.
 ```
 
-Di tahap 4, potongan jalan Medan ke Sidikalang terisi 28 dari 28 kursi: penuh, tidak lebih.
+Isi terpadat pada jalan ini 27 dari 28 kursi: potongan Kualanamu ke Medan di tahap 1 dan potongan Sidikalang ke Dolok Sanggul di tahap 4. Tidak ada potongan jalan yang melebihi 28.
 
 ## Uji beban di dalam proses
 
@@ -185,7 +185,7 @@ Nol kursi ganda pada keduanya, dan tiap webhook yang dikirim tiga kali hanya men
 ## Yang tidak dibuktikan uji ini
 
 - **Bukan ukuran kapasitas server.** Pengguna virtual, aplikasi, dan PostgreSQL berjalan di satu laptop, tanpa jaringan di antaranya.
-- **Waktu jawab saat serbuan serentak belum cepat.** Dengan satu proses aplikasi, 500 permintaan yang datang pada saat yang sama baru terjawab semua setelah 5 sampai 7 detik (median 4,6 sampai 6,7 detik). Lapisan layanan dan PostgreSQL menyelesaikan beban yang sama dalam 1,6 detik, jadi waktunya habis di satu utas Node yang melayani HTTP dan merender jawaban; dengan dua proses menjadi 3 sampai 5,4 detik. PRD tidak memberi target waktu untuk keadaan ini. Target kecepatan PRD ("hasil pencarian di bawah 2 detik pada jaringan 4G") diukur terpisah di tes Playwright: 0,4 sampai 1,1 detik pada jaringan 4G lambat tiruan, di mesin yang sama.
+- **Waktu jawab saat serbuan serentak belum cepat.** Dengan satu proses aplikasi, 500 permintaan yang datang pada saat yang sama baru terjawab semua setelah 4,6 sampai 7,3 detik (median 4,3 sampai 6,8 detik). Lapisan layanan dan PostgreSQL menyelesaikan beban yang sama dalam 1,6 detik, jadi waktunya habis di satu utas Node yang melayani HTTP dan merender jawaban; dengan dua proses menjadi 3,0 sampai 5,1 detik. PRD tidak memberi target waktu untuk keadaan ini. Target kecepatan PRD ("hasil pencarian di bawah 2 detik pada jaringan 4G") diukur terpisah di tes Playwright: 0,4 sampai 1,1 detik pada jaringan 4G lambat tiruan, di mesin yang sama.
 - **Hanya langkah beli.** Yang diserbu adalah pembuatan pesanan dan pembayaran. Lima ratus orang yang sekaligus membuka pencarian dan denah kursi belum diuji.
 - **Gateway dan pengirim pesan sungguhan tidak ikut.** Semua adapter tiruan.
 - **Bukan uji ketahanan.** Tiap gelombang berlangsung beberapa detik, bukan berjam-jam.

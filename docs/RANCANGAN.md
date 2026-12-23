@@ -262,7 +262,7 @@ Dari Tahap 2:
 28. **Penyedia email, WhatsApp, dan SMS.** PRD tidak menyebut penyedianya. Yang ada baru antarmuka dan pengirim tiruan; pengirim sungguhan menunggu pilihan penyedia dan templat WhatsApp yang disetujui.
 29. **Midtrans.** Adapter sandbox ditulis dari dokumentasi resmi dan diuji dengan jawaban tiruan, tetapi belum pernah dijalankan terhadap sandbox sungguhan karena belum ada kunci. Metode yang diaktifkan (QRIS, bank virtual account, e-wallet yang mana), biaya gateway, dan pengembalian dana lewat gateway perlu keputusan sebelum percontohan.
 30. **Lama akses tamu.** Setelah membuktikan kode booking dan kontak, tamu bisa membuka pesanan itu 24 jam di peramban yang sama. Percobaan cek pesanan dibatasi 5 per kode booking dan 10 per alamat IP tiap 15 menit; kirim ulang tiket 3 kali per 15 menit. Semua angka ini usulan.
-31. **Target kecepatan dan kapasitas.** Pencarian di bawah 2 detik diukur dengan jaringan 4G tiruan di mesin pengembang, belum di jaringan seluler dan server sungguhan. Uji 500 pengguna membuktikan nol kursi ganda; waktu jawab saat serbuan serentak pada satu proses aplikasi 4 sampai 6 detik (lihat [UJI-BEBAN.md](UJI-BEBAN.md)). PRD tidak memberi target waktu jawab untuk keadaan itu.
+31. **Target kecepatan dan kapasitas.** Pencarian di bawah 2 detik diukur dengan jaringan 4G tiruan di mesin pengembang, belum di jaringan seluler dan server sungguhan. Uji 500 pengguna membuktikan nol kursi ganda; waktu jawab saat serbuan serentak pada satu proses aplikasi 4,6 sampai 7,3 detik (lihat [UJI-BEBAN.md](UJI-BEBAN.md)). PRD tidak memberi target waktu jawab untuk keadaan itu.
 
 ### Temuan teknis yang memengaruhi tahap berikutnya
 
