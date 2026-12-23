@@ -28,6 +28,12 @@ export const JUMLAH_KODE_PEMULIHAN = 8;
 const BATAS_EMAIL: AturanJatah = { maks: 5, jendelaDetik: 15 * 60 };
 /** Dua puluh percobaan dari satu alamat IP dalam 15 menit. */
 const BATAS_IP: AturanJatah = { maks: 20, jendelaDetik: 15 * 60 };
+/**
+ * Sepuluh kode verifikasi salah per akun dalam 15 menit, dihitung lintas tantangan.
+ * Tanpa ini, pemilik kata sandi curian bisa memulai tantangan baru terus-menerus untuk menebak kode enam angka.
+ */
+const BATAS_KODE: AturanJatah = { maks: 10, jendelaDetik: 15 * 60 };
+const kunciKode = (penggunaId: string) => `kode:akun:${penggunaId}`;
 
 const PESAN_SALAH = "Email atau kata sandi salah.";
 const PESAN_TANTANGAN_HABIS = "Sesi masuk sudah habis. Ulangi dari email dan kata sandi.";
@@ -166,8 +172,17 @@ export async function bacaTantangan(token: string | null | undefined, penerbit: 
   return hasil;
 }
 
+/** Menolak verifikasi bila akun ini sudah terlalu sering memasukkan kode salah. */
+async function pastikanJatahKode(tx: Tx, penggunaId: string): Promise<void> {
+  const jatah = await periksaJatah(tx, kunciKode(penggunaId), BATAS_KODE);
+  if (!jatah.boleh) {
+    throw new GalatAturan(`Terlalu banyak kode salah untuk akun ini. Coba lagi dalam ${tulisTunggu(jatah.cobaLagiDetik)}.`);
+  }
+}
+
 /** Menambah hitungan salah; tantangan hangus setelah batas tercapai. */
-async function catatKodeSalah(tx: Tx, id: string, percobaan: number): Promise<never> {
+async function catatKodeSalah(tx: Tx, id: string, penggunaId: string, percobaan: number): Promise<never> {
+  await catatPercobaan(tx, kunciKode(penggunaId), BATAS_KODE);
   const baru = percobaan + 1;
   if (baru >= MAKS_PERCOBAAN_KODE) {
     await tx.delete(tantanganMasuk).where(eq(tantanganMasuk.id, id));
@@ -267,9 +282,10 @@ export async function konfirmasiDaftarTotp(token: string, masukan: unknown, kont
     if (!baris || baris.tantangan.tahap !== "daftar_totp" || !baris.tantangan.rahasiaSementara) {
       throw new GalatAturan(PESAN_TANTANGAN_HABIS);
     }
+    await pastikanJatahKode(tx, baris.akun.id);
     const rahasia = dekripsi(baris.tantangan.rahasiaSementara);
     const langkah = cocokTotp(rahasia, kode);
-    if (langkah === null) return catatKodeSalah(tx, baris.tantangan.id, baris.tantangan.percobaan);
+    if (langkah === null) return catatKodeSalah(tx, baris.tantangan.id, baris.akun.id, baris.tantangan.percobaan);
 
     await tx
       .update(pengguna)
@@ -297,6 +313,7 @@ export async function verifikasiKode(token: string, masukan: unknown, konteks: K
     const baris = await ambilTantangan(tx, token, true);
     if (!baris || baris.tantangan.tahap !== "totp" || !baris.akun.totpRahasia) throw new GalatAturan(PESAN_TANTANGAN_HABIS);
     const { akun, tantangan } = baris;
+    await pastikanJatahKode(tx, akun.id);
 
     const langkah = cocokTotp(dekripsi(akun.totpRahasia!), kode, { langkahTerakhir: akun.totpLangkahTerakhir });
     if (langkah !== null) {
@@ -312,7 +329,7 @@ export async function verifikasiKode(token: string, masukan: unknown, konteks: K
             )
             .returning({ id: kodePemulihan.id })
         : [];
-      if (!terpakai) return catatKodeSalah(tx, tantangan.id, tantangan.percobaan);
+      if (!terpakai) return catatKodeSalah(tx, tantangan.id, akun.id, tantangan.percobaan);
       await catatAudit(tx, sebagaiAktor(akun, konteks.ip), {
         aksi: "keamanan",
         entitas: "akun",
@@ -346,6 +363,14 @@ export async function tukarTantangan(token: string, konteks: Konteks): Promise<P
     const { id, nama, email, peran, versiSesi } = baris.akun;
     return { id, nama, email, peran, versiSesi };
   });
+}
+
+/**
+ * Keluar: versi sesi dinaikkan, sehingga cookie sesi yang masih beredar (di perangkat lain
+ * atau yang tersalin) langsung tidak berlaku, bukan hanya cookie di peramban ini.
+ */
+export async function akhiriSemuaSesi(penggunaId: string): Promise<void> {
+  await db.update(pengguna).set({ versiSesi: sql`${pengguna.versiSesi} + 1` }).where(eq(pengguna.id, penggunaId));
 }
 
 /** Dipanggil worker: membuang tantangan yang sudah habis. */

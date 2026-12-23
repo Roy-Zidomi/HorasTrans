@@ -8,7 +8,7 @@ import { db } from "@/db/klien";
 import { kodePemulihan, logAudit, pengguna, tantanganMasuk } from "@/db/skema";
 import { GalatAturan, GalatValidasi } from "@/lib/galat";
 import { dekripsi } from "@/server/auth/enkripsi";
-import { bacaTantangan, gantiSandiAwal, konfirmasiDaftarTotp, MAKS_PERCOBAAN_KODE, mulaiMasuk, tukarTantangan, verifikasiKode } from "@/server/auth/masuk";
+import { akhiriSemuaSesi, bacaTantangan, gantiSandiAwal, konfirmasiDaftarTotp, MAKS_PERCOBAAN_KODE, mulaiMasuk, tukarTantangan, verifikasiKode } from "@/server/auth/masuk";
 import { cocokSandi, hashSandi } from "@/server/auth/sandi";
 import { kodeTotp, kodeTotpPadaLangkah, langkahTotp } from "@/server/auth/totp";
 import { galatDari, kosongkan } from "./bantuan";
@@ -166,6 +166,34 @@ describe("Verifikasi dua langkah staf", () => {
     expect(terakhir).toBeInstanceOf(GalatAturan);
     expect(terakhir.message).toMatch(/Ulangi dari email dan kata sandi/);
     expect(await bacaTantangan(token, "Horas Trans")).toBeNull();
+  });
+
+  it("kode salah dibatasi per akun lintas tantangan: memulai login ulang tidak memberi jatah tebakan baru", async () => {
+    const staf = await buatStaf();
+    const { rahasia } = await daftarTotp();
+
+    // Dua tantangan, masing-masing lima kode salah: sepuluh tebakan dalam jendela yang sama.
+    for (let putaran = 0; putaran < 2; putaran++) {
+      const { token } = await mulaiMasuk({ email: staf.email, sandi: SANDI }, { ip: `203.0.113.${putaran}` });
+      for (let i = 0; i < MAKS_PERCOBAAN_KODE; i++) await galatDari(() => verifikasiKode(token, { kode: "000000" }, IP));
+    }
+
+    // Tantangan ketiga ditolak bahkan untuk kode yang benar, sampai jendelanya lewat.
+    const ketiga = await mulaiMasuk({ email: staf.email, sandi: SANDI }, { ip: "203.0.113.9" });
+    const galat = (await galatDari(() => verifikasiKode(ketiga.token, { kode: kodeTotpPadaLangkah(rahasia, langkahTotp() + 1) }, IP))) as GalatAturan;
+
+    expect(galat).toBeInstanceOf(GalatAturan);
+    expect(galat.message).toMatch(/Terlalu banyak kode salah untuk akun ini/);
+    expect(await tukarTantangan(ketiga.token, IP)).toBeNull();
+  });
+
+  it("keluar menaikkan versi sesi, sehingga cookie sesi lama di perangkat mana pun tidak berlaku lagi", async () => {
+    const staf = await buatStaf();
+
+    await akhiriSemuaSesi(staf.id);
+
+    const [baris] = await db.select().from(pengguna).where(eq(pengguna.id, staf.id));
+    expect(baris?.versiSesi).toBe(staf.versiSesi + 1);
   });
 
   it("kode pemulihan menggantikan TOTP sekali saja dan pemakaiannya tercatat", async () => {

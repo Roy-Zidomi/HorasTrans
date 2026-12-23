@@ -89,7 +89,7 @@ async function Isi({ params }: Pick<PageProps<"/admin/akun/[id]">, "params">) {
             <Butir label="Nama">{akun.nama}</Butir>
             <Butir label="Email">{akun.email}</Butir>
             <Butir label="Masuk terakhir">
-              {akun.masukTerakhirPada ? <span className="font-mono">{formatTanggalJam(akun.masukTerakhirPada)}</span> : "Belum pernah"}
+              {akun.masukTerakhirPada ? <span className="font-mono text-sm">{formatTanggalJam(akun.masukTerakhirPada)}</span> : "Belum pernah"}
             </Butir>
           </dl>
         </Bagian>

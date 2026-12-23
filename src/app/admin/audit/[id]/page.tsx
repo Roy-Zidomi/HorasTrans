@@ -121,16 +121,16 @@ async function Isi({ params }: Pick<PageProps<"/admin/audit/[id]">, "params">) {
         <Bagian judul="Kejadian">
           <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
             <Butir label="Waktu">
-              <span className="font-mono">{formatTanggalJam(c.waktu)}</span>
+              <span className="font-mono text-sm">{formatTanggalJam(c.waktu)}</span>
             </Butir>
             <Butir label="Pelaku">{c.pelakuNama}</Butir>
             <Butir label="Peran">{labelPeranPelaku(c.pelakuPeran)}</Butir>
-            <Butir label="Alamat IP">{c.alamatIp ? <span className="font-mono">{c.alamatIp}</span> : <TanpaIsi />}</Butir>
+            <Butir label="Alamat IP">{c.alamatIp ? <span className="font-mono text-sm">{c.alamatIp}</span> : <TanpaIsi />}</Butir>
             <Butir label="Aksi">{labelAksi(c.aksi)}</Butir>
             <Butir label="Data">{labelEntitas(c.entitas)}</Butir>
             {c.entitasId && (
               <Butir label="ID data">
-                <span className="font-mono">{c.entitasId}</span>
+                <span className="font-mono text-sm">{c.entitasId}</span>
               </Butir>
             )}
           </dl>
