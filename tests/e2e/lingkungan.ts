@@ -15,6 +15,17 @@ export const ENV_SERVER: Record<string, string> = {
   KUNCI_ENKRIPSI: "ZTJlLWUyZS1lMmUtZTJlLWUyZS1lMmUtZTJlLWUyZSE=",
   AUTH_TRUST_HOST: "true",
   NEXT_PUBLIC_NAMA_PO: "Horas Trans",
+  // Tes memakai adapter tiruan: tidak ada pembayaran nyata dan tidak ada pesan yang keluar.
+  URL_APLIKASI: URL_DASAR,
+  ADAPTER_PEMBAYARAN: "tiruan",
+  ADAPTER_EMAIL: "tiruan",
+  ADAPTER_WHATSAPP: "tiruan",
+  ADAPTER_SMS: "tiruan",
+  RAHASIA_WEBHOOK_TIRUAN: "rahasia-webhook-khusus-e2e-bukan-untuk-produksi",
+  // Login Google tidak diuji end-to-end; kosongkan supaya nilai di .env lokal tidak ikut terpakai.
+  AUTH_GOOGLE_ID: "",
+  AUTH_GOOGLE_SECRET: "",
+  MIDTRANS_SERVER_KEY: "",
 };
 
 export const FOLDER_AUTH = path.resolve("tests/e2e/.auth");
