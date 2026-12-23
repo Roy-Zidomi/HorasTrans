@@ -6,9 +6,10 @@
  * tetapi menangkap kontras, label, peran ARIA, dan struktur yang salah.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { isian, kueri, tanpaGeserSamping } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
+import { test } from "./uji";
 
 const ATURAN_WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 

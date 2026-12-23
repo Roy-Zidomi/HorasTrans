@@ -1,9 +1,10 @@
 /**
  * Panel admin lewat peramban: aturan layanan, log audit (O-08), tarif, dan kelas bus (O-01, O-02).
  */
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { hitung, isian, kueri, tungguPemberitahuan } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
+import { test } from "./uji";
 
 test.use({ storageState: berkasSesi("admin") });
 

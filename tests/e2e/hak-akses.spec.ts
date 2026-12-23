@@ -7,9 +7,10 @@
  * dikirim panel saat Admin menyimpan data, lalu mengirim ulang permintaan yang sama
  * memakai cookie sesi peran lain.
  */
-import { expect, request as buatPermintaan, test, type Page, type Request } from "@playwright/test";
+import { expect, request as buatPermintaan, type Page, type Request } from "@playwright/test";
 import { hitung, isian, kueri } from "./bantuan";
 import { berkasSesi, BUKAN_ADMIN, URL_DASAR } from "./lingkungan";
+import { test } from "./uji";
 
 const HALAMAN_PANEL = [
   "/admin",

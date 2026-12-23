@@ -3,9 +3,10 @@
  * mulai bersih setiap kali dibuka lewat menu: isian, baris tambahan, dan pesan galat
  * dari kunjungan sebelumnya tidak boleh muncul lagi.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { isian, tampak } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
+import { test } from "./uji";
 
 test.use({ storageState: berkasSesi("admin") });
 

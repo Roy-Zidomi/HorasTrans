@@ -2,10 +2,11 @@
  * Login staf lewat antarmuka: kata sandi, lalu kode verifikasi dari aplikasi autentikator.
  * Sesi tiap peran disimpan dan dipakai tes lain, supaya satu kode tidak dipakai dua kali.
  */
-import { expect, test as siapkan } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { kodeTotp } from "@/server/auth/totp";
 import { bacaAkun, isian } from "./bantuan";
 import { berkasSesi, PERAN_STAF } from "./lingkungan";
+import { test as siapkan } from "./uji";
 
 for (const peran of PERAN_STAF) {
   siapkan(`O-08: ${peran} masuk dengan kata sandi dan kode verifikasi dua langkah`, async ({ page }) => {

@@ -5,10 +5,11 @@
  * Semua langkah dilakukan lewat antarmuka seperti admin sungguhan. Basis data hanya
  * dibaca di akhir, untuk memastikan yang tampil di layar memang tersimpan.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { hariIso, rentangTanggal } from "@/lib/waktu";
 import { bulanDepan, hitung, isian, kueri, tampak, tanpaGeserSamping, tungguPemberitahuan } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
+import { test } from "./uji";
 
 test.use({ storageState: berkasSesi("admin") });
 

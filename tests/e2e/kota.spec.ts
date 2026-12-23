@@ -2,9 +2,10 @@
  * Panel admin lewat peramban: kota dan titik naik (O-02), sebagai contoh alur CRUD lengkap
  * dengan pencarian, saringan, pesan galat di kolom, dan aturan "dinonaktifkan, bukan dihapus".
  */
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { hitung, isian, kosongkanPenjualan, kueri, tampak, tungguPemberitahuan } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
+import { test } from "./uji";
 
 test.use({ storageState: berkasSesi("admin") });
 

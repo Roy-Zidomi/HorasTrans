@@ -6,9 +6,10 @@
  * oleh halaman peramban. Aturan kursi, kunci, dan refund diuji lebih rinci di tests/integrasi.
  */
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { expect, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { hariIniWib, tambahHari } from "@/lib/waktu";
 import { hitung, isian, kueri, tampak, tanpaGeserSamping, tungguPemberitahuan } from "./bantuan";
+import { test } from "./uji";
 
 const PONSEL = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true } as const;
 test.use(PONSEL);
@@ -265,16 +266,21 @@ test.describe("Alur tamu (P-01 sampai P-08)", () => {
     await page.goto("/cek-pesanan");
     await periksaTampilan(page, "halaman cek pesanan");
     await isian(page, "Kode booking").fill(kodeTamu.toLowerCase());
-    await isian(page, "Email atau nomor telepon pemesan").fill("orang.lain@contoh.com");
+    const kontak = isian(page, "Email atau nomor telepon pemesan");
+    await kontak.fill("orang.lain@contoh.com");
     await page.getByRole("button", { name: "Buka pesanan" }).click();
-    await expect(isian(page, "Email atau nomor telepon pemesan")).toHaveAccessibleDescription(/Kode booking atau kontak tidak cocok/);
+    await expect(kontak).toHaveAccessibleDescription(/Kode booking atau kontak tidak cocok/);
+    await expect(kontak).toBeFocused();
     await isian(page, "Kode booking").fill("ZZZZ999");
     await page.getByRole("button", { name: "Buka pesanan" }).click();
-    await expect(isian(page, "Email atau nomor telepon pemesan")).toHaveAccessibleDescription(/Kode booking atau kontak tidak cocok/);
+    // Pesannya sama dengan percobaan pertama dan masih tampil, jadi bukan tanda jawaban kedua sudah
+    // tiba. Tandanya: fokus, yang tadi pindah ke tombol, kembali ke isian yang salah.
+    await expect(kontak).toBeFocused();
+    await expect(kontak).toHaveAccessibleDescription(/Kode booking atau kontak tidak cocok/);
 
     // Nomor telepon dalam format lokal diterima.
     await isian(page, "Kode booking").fill(kodeTamu);
-    await isian(page, "Email atau nomor telepon pemesan").fill("081234567801");
+    await kontak.fill("081234567801");
     await page.getByRole("button", { name: "Buka pesanan" }).click();
     await expect(page).toHaveURL(new RegExp(`/pesanan/${kodeTamu}$`));
     await expect(page.getByRole("heading", { level: 1, name: "E-tiket Anda" })).toBeVisible();

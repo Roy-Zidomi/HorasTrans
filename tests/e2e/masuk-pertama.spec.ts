@@ -2,10 +2,11 @@
  * O-08 dan kebutuhan nonfungsional "verifikasi dua langkah untuk staf":
  * perjalanan akun staf dari dibuat admin sampai dinonaktifkan, lewat antarmuka.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { kodeTotp } from "@/server/auth/totp";
 import { hitung, isian, kueri, tungguPemberitahuan } from "./bantuan";
 import { berkasSesi } from "./lingkungan";
+import { test } from "./uji";
 
 const EMAIL = "togar@horastrans.test";
 const SANDI_BARU = "bus-malam-ke-dolok-sanggul";

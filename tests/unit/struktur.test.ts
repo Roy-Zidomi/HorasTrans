@@ -153,3 +153,20 @@ describe("Aturan 3, 9, dan 11 struktur: pesanan hanya dibuka pemiliknya, tiket h
     expect(webhook).not.toMatch(/cookies\(|ambilAktor|ambilPemesan/);
   });
 });
+
+describe("tes peramban: galat di peramban menggagalkan tes", () => {
+  it("setiap berkas tes peramban memakai `test` yang dijaga dari tests/e2e/uji.ts", () => {
+    const folder = path.resolve(import.meta.dirname, "../e2e");
+    // penjaga-peramban.spec.ts menguji penjaga itu sendiri dan sengaja memakai `test` asli.
+    const tesPeramban = readdirSync(folder).filter((nama) => /\.(spec|setup)\.ts$/.test(nama) && nama !== "penjaga-peramban.spec.ts");
+    expect(tesPeramban.length).toBeGreaterThan(5);
+
+    const pelanggar = tesPeramban.filter((nama) => {
+      const isi = readFileSync(path.join(folder, nama), "utf8");
+      const dariUji = /import \{[^}]*\btest\b[^}]*\} from "\.\/uji";/.test(isi);
+      const dariPlaywright = /import \{[^}]*\btest\b[^}]*\} from "@playwright\/test";/.test(isi);
+      return !dariUji || dariPlaywright;
+    });
+    expect(pelanggar).toEqual([]);
+  });
+});
