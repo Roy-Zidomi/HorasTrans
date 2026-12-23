@@ -20,6 +20,7 @@ import * as audit from "@/server/layanan/audit";
 import * as jadwal from "@/server/layanan/jadwal";
 import * as kota from "@/server/layanan/kota";
 import * as perjalanan from "@/server/layanan/perjalanan";
+import * as ringkasan from "@/server/layanan/ringkasan";
 import * as rute from "@/server/layanan/rute";
 import * as tarif from "@/server/layanan/tarif";
 import { buatAktor, buatDataDasar, buatPerjalanan, buatTarifDasar, galatDari, hari, kosongkan, potret, type DataDasar } from "./bantuan";
@@ -157,12 +158,13 @@ function baca(): Record<string, Panggil> {
     "audit.daftarAudit": (a) => audit.daftarAudit(a),
     "audit.ambilAudit": (a) => audit.ambilAudit(a, 1),
     "audit.auditTerbaru": (a) => audit.auditTerbaru(a),
+    "ringkasan.ambilRingkasan": (a) => ringkasan.ambilRingkasan(a),
   };
 }
 
 const AWALAN_TULIS = /^(buat|ubah|hapus|simpan|aktifkan|aturUlang|rencanaHapus|pratinjau)[A-Z]/;
 const AWALAN_BACA = /^(daftar|ambil|pilihan|auditTerbaru)/;
-const MODUL = { kota, rute, armada, tarif, jadwal, perjalanan, akun, aturan, audit };
+const MODUL = { kota, rute, armada, tarif, jadwal, perjalanan, akun, aturan, audit, ringkasan };
 
 function eksporCocok(pola: RegExp): string[] {
   return Object.entries(MODUL).flatMap(([nama, modul]) =>

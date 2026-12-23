@@ -22,6 +22,7 @@ async function Filter() {
   const [jadwal, bus] = await Promise.all([pilihanJadwal(aktor), pilihanBus(aktor)]);
   return (
     <BilahFilter
+      labelCari="Cari jadwal, rute, atau nomor polisi"
       saringan={[
         { jenis: "tanggal", nama: "dari", label: "Dari tanggal" },
         { jenis: "tanggal", nama: "sampai", label: "Sampai tanggal" },
@@ -76,11 +77,12 @@ function JamKota({ p }: { p: BarisPerjalanan }) {
 async function Daftar({ searchParams }: Pick<PageProps<"/admin/perjalanan">, "searchParams">) {
   const aktor = await wajibHalaman("master:lihat", "/admin/perjalanan");
   const sp = await searchParams;
-  const saring = { dari: satu(sp.dari), sampai: satu(sp.sampai), jadwal: satu(sp.jadwal), bus: satu(sp.bus), status: satu(sp.status) };
+  const saring = { q: satu(sp.q), dari: satu(sp.dari), sampai: satu(sp.sampai), jadwal: satu(sp.jadwal), bus: satu(sp.bus), status: satu(sp.status) };
   const adaSaringan = Object.values(saring).some(Boolean);
   // Tanpa saringan tanggal, daftar dimulai dari hari ini supaya perjalanan mendatang tampil lebih dulu.
   const dari = tanggalSah(saring.dari) ? saring.dari : saring.sampai ? undefined : hariIniWib();
   const hasil = await daftarPerjalanan(aktor, {
+    q: saring.q,
     dari,
     sampai: tanggalSah(saring.sampai) ? saring.sampai : undefined,
     jadwalId: idDari(sp.jadwal),

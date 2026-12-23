@@ -354,6 +354,11 @@ describe("Panel admin: ubah dan hapus jadwal", () => {
     expect(halaman2.baris).toHaveLength(10);
     expect(semua.baris[0]).toMatchObject({ namaJadwal: "Pagi", nomorPolisi: "BK 7001 HT", kursi: 28, terisi: 0 });
     expect(semua.baris[0]!.kota.map((k) => k.nama)).toEqual([...NAMA_KOTA]);
+    // Pencarian teks: nama jadwal, nama rute, atau nomor polisi tanpa spasi.
+    expect((await daftarPerjalanan(admin, { q: "pagi" })).total).toBe(30);
+    expect((await daftarPerjalanan(admin, { q: "bk7001" })).total).toBe(30);
+    expect((await daftarPerjalanan(admin, { q: "dolok" })).total).toBe(30);
+    expect((await daftarPerjalanan(admin, { q: "tidak ada" })).total).toBe(0);
   });
 });
 

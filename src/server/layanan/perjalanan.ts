@@ -15,7 +15,7 @@
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from "drizzle-orm";
 import { db, type DbAtauTx, type Tx } from "@/db/klien";
 import { bus, jadwal, jadwalBus, kelas, kota, perjalanan, perjalananKota, rute, ruteKota } from "@/db/skema";
-import { bungkusDaftar, PER_HALAMAN, type HasilDaftar } from "@/lib/daftar";
+import { bungkusDaftar, PER_HALAMAN, polaCari, type HasilDaftar } from "@/lib/daftar";
 import { GalatAturan, GalatTidakDitemukan } from "@/lib/galat";
 import { formatJam, formatTanggal, hariIniWib, hariIso, rentangTanggal, selisihHari, tambahHari, tambahMenit, wibKeUtc } from "@/lib/waktu";
 import { wajibIzin } from "../izin";
@@ -378,12 +378,21 @@ export type BarisPerjalanan = {
   kota: { urutan: number; nama: string; tiba: Date | null; berangkat: Date | null }[];
 };
 
-export type SaringPerjalanan = { dari?: string; sampai?: string; ruteId?: number | null; jadwalId?: number | null; busId?: number | null; status?: string; halaman?: number };
+export type SaringPerjalanan = { q?: string; dari?: string; sampai?: string; ruteId?: number | null; jadwalId?: number | null; busId?: number | null; status?: string; halaman?: number };
 
 export async function daftarPerjalanan(aktor: AktorMungkin, saring: SaringPerjalanan = {}): Promise<HasilDaftar<BarisPerjalanan>> {
   wajibIzin(aktor, "master:lihat");
   const halaman = saring.halaman ?? 1;
   const syarat = and(
+    // Pencarian teks: nama jadwal, nama rute, atau nomor polisi (dengan atau tanpa spasi).
+    saring.q
+      ? sql`EXISTS (
+          SELECT 1 FROM jadwal j JOIN rute r ON r.id = "perjalanan"."rute_id" JOIN bus b ON b.id = "perjalanan"."bus_id"
+          WHERE j.id = "perjalanan"."jadwal_id"
+            AND (j.nama ILIKE ${polaCari(saring.q)} OR r.nama ILIKE ${polaCari(saring.q)}
+              OR replace(b.nomor_polisi, ' ', '') ILIKE ${polaCari(saring.q.replace(/\s/g, ""))})
+        )`
+      : undefined,
     saring.dari ? gte(perjalanan.tanggal, saring.dari) : undefined,
     saring.sampai ? lte(perjalanan.tanggal, saring.sampai) : undefined,
     saring.ruteId ? eq(perjalanan.ruteId, saring.ruteId) : undefined,
