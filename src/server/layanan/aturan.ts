@@ -17,6 +17,7 @@ const persen = (label: string) => bilangan(label, 0, 100);
 const skemaAturan = z
   .object({
     menitKunciKursi: bilangan("Kunci kursi", 1, 120),
+    maksPesananBelumBayar: bilangan("Batas pesanan belum dibayar", 1, 20),
     hariMasaJual: bilangan("Masa jual", 1, 365),
     menitTutupPenjualanWeb: bilangan("Batas penjualan web", 0, 1440),
     jamRefundAtas: bilangan("Batas jam atas", 1, 720),
@@ -84,6 +85,7 @@ function ringkas(r: RincianAturan) {
   const a = r.aturan;
   return {
     menitKunciKursi: a.menitKunciKursi,
+    maksPesananBelumBayar: a.maksPesananBelumBayar,
     hariMasaJual: a.hariMasaJual,
     menitTutupPenjualanWeb: a.menitTutupPenjualanWeb,
     jamRefundAtas: a.jamRefundAtas,

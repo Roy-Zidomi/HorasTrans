@@ -15,6 +15,7 @@ import { aksiUbahAturan } from "./aksi";
 
 const KUNCI_ANGKA = [
   "menitKunciKursi",
+  "maksPesananBelumBayar",
   "hariMasaJual",
   "menitTutupPenjualanWeb",
   "jamRefundAtas",
@@ -188,6 +189,13 @@ function IsiFormAturan({ awal, khusus, kota }: { awal: AngkaAturan; khusus: Khus
 
       <Bagian judul="Kunci kursi" keterangan="Kursi yang dipilih ditahan untuk satu pesanan sampai dibayar. Bila waktunya habis sebelum pembayaran masuk, kursi dilepas dan bisa dipilih orang lain.">
         <IsianAngka label="Lama kursi dikunci" satuan="menit" petunjuk="1 sampai 120 menit sejak pesanan dibuat" nama="menitKunciKursi" {...propsAngka} />
+        <IsianAngka
+          label="Pesanan belum dibayar per pemesan"
+          satuan="pesanan"
+          petunjuk="1 sampai 20. Dihitung per email, nomor telepon, akun, dan perangkat, supaya kursi tidak ditahan massal tanpa dibeli"
+          nama="maksPesananBelumBayar"
+          {...propsAngka}
+        />
       </Bagian>
 
       <Bagian judul="Masa jual" keterangan="Tiket bisa dibeli paling awal sekian hari sebelum tanggal berangkat.">
@@ -379,7 +387,7 @@ function IsiFormAturan({ awal, khusus, kota }: { awal: AngkaAturan; khusus: Khus
 }
 
 /**
- * Aturan layanan: kunci kursi, masa jual, batas penjualan web, dan refund (PRD "Aturan bisnis").
+ * Aturan layanan: kunci kursi, batas pesanan belum dibayar, masa jual, batas penjualan web, dan refund (PRD "Aturan bisnis").
  * Aturan tidak bisa ditambah atau dihapus; hanya nilainya yang diubah, lalu disimpan sekaligus.
  */
 export function FormAturan(props: { awal: AngkaAturan; khusus: KhususAwal[]; kota: KotaPilihan[] }) {

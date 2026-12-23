@@ -118,6 +118,7 @@ function mutasi(): Record<string, Panggil> {
     "aturan.ubahAturan": (a) =>
       aturan.ubahAturan(a, {
         menitKunciKursi: 5,
+        maksPesananBelumBayar: 2,
         hariMasaJual: 60,
         menitTutupPenjualanWeb: 30,
         jamRefundAtas: 48,

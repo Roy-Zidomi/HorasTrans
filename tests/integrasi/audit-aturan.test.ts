@@ -25,6 +25,7 @@ beforeEach(async () => {
 
 const ATURAN_PRD = {
   menitKunciKursi: 15,
+  maksPesananBelumBayar: 2,
   hariMasaJual: 30,
   menitTutupPenjualanWeb: 60,
   jamRefundAtas: 48,
@@ -138,6 +139,21 @@ describe("Panel admin: aturan layanan", () => {
     const [catatan] = await db.select().from(logAudit).where(eq(logAudit.entitas, "aturan_layanan"));
     expect(catatan?.sebelum).toMatchObject({ menitKunciKursi: 15, persenRefundTengah: 75, masaJualKhusus: [] });
     expect(catatan?.sesudah).toMatchObject({ menitKunciKursi: 10, persenRefundTengah: 50 });
+  });
+
+  it("admin mengubah batas pesanan belum dibayar per pemesan (1 sampai 20), dan perubahannya tercatat", async () => {
+    await ubahAturan(admin, { ...ATURAN_PRD, maksPesananBelumBayar: 3 });
+
+    expect((await ambilAturan(admin)).aturan.maksPesananBelumBayar).toBe(3);
+    const [catatan] = await db.select().from(logAudit).where(eq(logAudit.entitas, "aturan_layanan"));
+    expect(catatan?.sebelum).toMatchObject({ maksPesananBelumBayar: 2 });
+    expect(catatan?.sesudah).toMatchObject({ maksPesananBelumBayar: 3 });
+
+    for (const nilai of [0, 21, null]) {
+      const galat = (await galatDari(() => ubahAturan(admin, { ...ATURAN_PRD, maksPesananBelumBayar: nilai }))) as GalatValidasi;
+      expect(galat.kolom.maksPesananBelumBayar, String(nilai)).toHaveLength(1);
+    }
+    expect((await ambilAturan(admin)).aturan.maksPesananBelumBayar).toBe(3);
   });
 
   it("angka di luar batas atau bukan bilangan bulat ditolak di kolomnya", async () => {

@@ -23,6 +23,7 @@ async function Isi() {
       <FormAturan
         awal={{
           menitKunciKursi: aturan.menitKunciKursi,
+          maksPesananBelumBayar: aturan.maksPesananBelumBayar,
           hariMasaJual: aturan.hariMasaJual,
           menitTutupPenjualanWeb: aturan.menitTutupPenjualanWeb,
           jamRefundAtas: aturan.jamRefundAtas,
