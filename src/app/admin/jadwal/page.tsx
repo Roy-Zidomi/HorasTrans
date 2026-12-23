@@ -1,6 +1,7 @@
 import { CalendarClock, Plus, RotateCcw, SearchX, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { BilahFilter, KerangkaFilter, type Saringan } from "@/komponen/ui/bilah-filter";
 import { TombolAksi, TombolHapus } from "@/komponen/ui/hapus";
@@ -9,7 +10,7 @@ import { Status, StatusAktif } from "@/komponen/ui/status";
 import { Tabel, TautanUbah, Td, TdAksi, Th, Thead, Tr } from "@/komponen/ui/tabel";
 import { KepalaHalaman, KerangkaDaftar, Kosong } from "@/komponen/ui/tata";
 import { TautanTombol } from "@/komponen/ui/tombol";
-import { idDari, nomorHalaman, satu } from "@/lib/daftar";
+import { alamatDengan, idDari, nomorHalaman, satu } from "@/lib/daftar";
 import { formatJamTeks, formatTanggal } from "@/lib/waktu";
 import { daftarJadwal, tulisHari } from "@/server/layanan/jadwal";
 import { pilihanRute } from "@/server/layanan/rute";
@@ -65,6 +66,9 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/jadwal">, "search
   const saring = { q: satu(sp.q), status: satu(sp.status), rute: satu(sp.rute) };
   const hasil = await daftarJadwal(aktor, { q: saring.q, status: saring.status, ruteId: idDari(sp.rute), halaman: nomorHalaman(sp.hal) });
 
+  // Halaman di luar jangkauan (misalnya setelah baris terakhirnya dihapus): ke halaman terakhir yang berisi.
+  if (hasil.total > 0 && hasil.baris.length === 0) redirect(alamatDengan("/admin/jadwal", saring, { hal: hasil.jumlahHalaman }));
+
   if (hasil.total === 0) {
     return saring.q || saring.status || saring.rute ? (
       <Kosong ikon={SearchX} judul="Tidak ada jadwal yang cocok" keterangan="Ubah kata pencarian atau saringan." />
@@ -108,7 +112,7 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/jadwal">, "search
                   <span className="sm:hidden">{j.aktif ? "Aktif" : "Nonaktif"}</span>
                 </span>
                 {j.tanpaTarif > 0 && (
-                  <Status jenis="waspada" className="mt-1 text-xs whitespace-normal">
+                  <Status jenis="waspada" lipat className="mt-1 text-xs">
                     {j.tanpaTarif} pasangan kota belum bertarif
                   </Status>
                 )}
@@ -138,11 +142,12 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/jadwal">, "search
                 {j.aktif ? (
                   <TombolHapus
                     ikon={<Trash2 size={16} strokeWidth={1.5} aria-hidden />}
+                    nama={j.nama}
                     periksa={aksiRencanaHapusJadwal.bind(null, j.id)}
                     jalankan={aksiHapusJadwal.bind(null, j.id)}
                   />
                 ) : (
-                  <TombolAksi label="Aktifkan" ikon={<RotateCcw size={16} strokeWidth={1.5} aria-hidden />} jalankan={aksiAktifkanJadwal.bind(null, j.id)} />
+                  <TombolAksi label="Aktifkan" ikon={<RotateCcw size={16} strokeWidth={1.5} aria-hidden />} nama={j.nama} jalankan={aksiAktifkanJadwal.bind(null, j.id)} />
                 )}
               </TdAksi>
             </Tr>

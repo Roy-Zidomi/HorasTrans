@@ -1,5 +1,6 @@
 import { Plus, RotateCcw, Route, SearchX, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { UrutanKota } from "@/komponen/merek/garis-rute";
 import { BilahFilter, KerangkaFilter } from "@/komponen/ui/bilah-filter";
@@ -9,7 +10,7 @@ import { StatusAktif } from "@/komponen/ui/status";
 import { Tabel, TautanUbah, Td, TdAksi, Th, Thead, Tr } from "@/komponen/ui/tabel";
 import { KepalaHalaman, KerangkaDaftar, Kosong } from "@/komponen/ui/tata";
 import { TautanTombol } from "@/komponen/ui/tombol";
-import { nomorHalaman, satu } from "@/lib/daftar";
+import { alamatDengan, nomorHalaman, satu } from "@/lib/daftar";
 import { formatDurasi } from "@/lib/waktu";
 import { daftarRute } from "@/server/layanan/rute";
 import { wajibHalaman } from "@/server/sesi";
@@ -28,6 +29,9 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/rute">, "searchPa
   const sp = await searchParams;
   const saring = { q: satu(sp.q), status: satu(sp.status) };
   const hasil = await daftarRute(aktor, { ...saring, halaman: nomorHalaman(sp.hal) });
+
+  // Halaman di luar jangkauan (misalnya setelah baris terakhirnya dihapus): ke halaman terakhir yang berisi.
+  if (hasil.total > 0 && hasil.baris.length === 0) redirect(alamatDengan("/admin/rute", saring, { hal: hasil.jumlahHalaman }));
 
   if (hasil.total === 0) {
     return saring.q || saring.status ? (
@@ -73,11 +77,12 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/rute">, "searchPa
                 {r.aktif ? (
                   <TombolHapus
                     ikon={<Trash2 size={16} strokeWidth={1.5} aria-hidden />}
+                    nama={r.nama}
                     periksa={aksiRencanaHapusRute.bind(null, r.id)}
                     jalankan={aksiHapusRute.bind(null, r.id)}
                   />
                 ) : (
-                  <TombolAksi label="Aktifkan" ikon={<RotateCcw size={16} strokeWidth={1.5} aria-hidden />} jalankan={aksiAktifkanRute.bind(null, r.id)} />
+                  <TombolAksi label="Aktifkan" ikon={<RotateCcw size={16} strokeWidth={1.5} aria-hidden />} nama={r.nama} jalankan={aksiAktifkanRute.bind(null, r.id)} />
                 )}
               </TdAksi>
             </Tr>

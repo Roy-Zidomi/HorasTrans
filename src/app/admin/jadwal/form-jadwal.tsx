@@ -3,7 +3,7 @@
 import { Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { GarisRute, PasanganKota } from "@/komponen/merek/garis-rute";
 import { Isian, KotakCentang, Pilihan } from "@/komponen/ui/isian";
 import { GalatForm, SegarSaatKembali, useKirim } from "@/komponen/ui/kirim";
@@ -142,7 +142,7 @@ function Pratinjau({ data, memuat, siap, ubah }: { data: PratinjauJadwal | null;
  * Pratinjau di samping menghitung di server berapa perjalanan yang akan dibuat,
  * bus yang bentrok, dan pasangan kota yang belum bertarif, sebelum admin menyimpan.
  */
-export function FormJadwal({ rute, bus, awal, hariIni }: { rute: RutePilihan[]; bus: BusPilihan[]; awal?: JadwalAwal; hariIni: string }) {
+function IsiFormJadwal({ rute, bus, awal, hariIni }: { rute: RutePilihan[]; bus: BusPilihan[]; awal?: JadwalAwal; hariIni: string }) {
   const router = useRouter();
   const { tampil } = usePemberitahuan();
   const [isi, setIsi] = useState<Isi>(() => ({
@@ -187,186 +187,196 @@ export function FormJadwal({ rute, bus, awal, hariIni }: { rute: RutePilihan[]; 
   const ubahBus = (i: number, nilai: string) => set({ bus: isi.bus.map((b, j) => (j === i ? nilai : b)) });
 
   return (
-    <SegarSaatKembali>
-      <form
-        ref={refForm}
-        noValidate
-        className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
-        onSubmit={(e) => {
-          e.preventDefault();
-          kirim(susun(isi, awal?.id));
-        }}
-      >
-        <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-1">
-          <GalatForm pesan={galat.busIds ? null : pesan} />
+    <form
+      ref={refForm}
+      noValidate
+      className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]"
+      onSubmit={(e) => {
+        e.preventDefault();
+        kirim(susun(isi, awal?.id));
+      }}
+    >
+      <div className="flex min-w-0 flex-col gap-6 lg:col-start-1 lg:row-start-1">
+        <GalatForm pesan={galat.busIds ? null : pesan} />
 
-          <Bagian judul="Jadwal">
-            <Isian
-              label="Nama jadwal"
-              value={isi.nama}
-              onChange={(e) => set({ nama: e.target.value })}
-              required
-              maxLength={60}
-              placeholder="Pagi dari Kualanamu"
-              petunjuk="Nama yang dikenali staf, misalnya waktu dan kota berangkatnya"
-              galat={galat.nama}
-            />
-            <Pilihan
-              label="Rute"
-              value={isi.ruteId}
-              onChange={(e) => set({ ruteId: e.target.value })}
-              required
-              disabled={awal?.ruteTerkunci}
-              petunjuk={awal?.ruteTerkunci ? "Rute tidak bisa diganti setelah perjalanan dibuat. Buat jadwal baru untuk rute lain" : undefined}
-              galat={galat.ruteId}
-            >
-              <option value="">Pilih rute</option>
-              {rute
-                .filter((r) => r.aktif || String(r.id) === isi.ruteId)
-                .map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.nama}
-                    {r.aktif ? "" : " (nonaktif)"}
-                  </option>
-                ))}
-            </Pilihan>
-            <Isian
-              label="Jam berangkat dari kota pertama"
-              type="time"
-              value={isi.jam}
-              onChange={(e) => set({ jam: e.target.value })}
-              required
-              petunjuk="Waktu Indonesia Barat (WIB)"
-              galat={galat.jamBerangkat}
-              kelasBungkus="sm:w-56"
-              className="font-mono"
-            />
-          </Bagian>
-
-          <Bagian judul="Hari operasi dan masa berlaku">
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-2 text-sm font-medium text-tinta">Hari operasi</legend>
-              <div className="flex flex-wrap gap-2">
-                {SEMUA_HARI.map((h) => {
-                  const dipilih = isi.hari.includes(h);
-                  return (
-                    <label
-                      key={h}
-                      className={gabung(
-                        "inline-flex h-11 min-w-12 cursor-pointer items-center justify-center rounded-kontrol border px-3 text-sm font-medium transition-colors duration-150 ease-keluar has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-aksen md:h-10",
-                        dipilih ? "border-tinta bg-tinta text-white" : "border-garis-isian bg-permukaan text-tinta-kedua hover:border-tinta-kedua",
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        className="sr-only"
-                        checked={dipilih}
-                        onChange={() => set({ hari: dipilih ? isi.hari.filter((x) => x !== h) : [...isi.hari, h].sort((a, b) => a - b) })}
-                      />
-                      <span aria-hidden>{NAMA_HARI_PENDEK[h - 1]}</span>
-                      <span className="sr-only">{NAMA_HARI[h - 1]}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Tombol varian="halus" ukuran="kecil" onClick={() => set({ hari: SEMUA_HARI })}>
-                  Setiap hari
-                </Tombol>
-                <Tombol varian="halus" ukuran="kecil" onClick={() => set({ hari: [1, 2, 3, 4, 5] })}>
-                  Senin sampai Jumat
-                </Tombol>
-                <Tombol varian="halus" ukuran="kecil" onClick={() => set({ hari: [6, 7] })}>
-                  Akhir pekan
-                </Tombol>
-              </div>
-              {galat.hariOperasi && <p className="text-sm text-bahaya">{galat.hariOperasi.join(" ")}</p>}
-            </fieldset>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Isian label="Mulai berlaku" type="date" value={isi.dari} onChange={(e) => set({ dari: e.target.value })} required galat={galat.berlakuDari} className="font-mono" />
-              <Isian
-                label="Berlaku sampai"
-                type="date"
-                value={isi.tanpaAkhir ? "" : isi.sampai}
-                min={isi.dari || undefined}
-                onChange={(e) => set({ sampai: e.target.value })}
-                disabled={isi.tanpaAkhir}
-                required={isi.tanpaAkhir ? undefined : true}
-                galat={galat.berlakuSampai}
-                className="font-mono"
-              />
-            </div>
-            <KotakCentang
-              checked={isi.tanpaAkhir}
-              onChange={(e) => set({ tanpaAkhir: e.target.checked })}
-              label="Tanpa batas akhir"
-              petunjuk="Perjalanan terus dibuat otomatis sampai jadwal ini dinonaktifkan"
-            />
-          </Bagian>
-
-          <Bagian judul="Bus" keterangan="Bila lebih dari satu, bus bergantian tiap hari menurut urutan ini, dihitung dari tanggal mulai berlaku.">
-            <ol className="flex flex-col gap-3">
-              {isi.bus.map((b, i) => (
-                <li key={i} className="flex items-end gap-2">
-                  <Pilihan
-                    label={isi.bus.length > 1 ? `Bus hari ke-${i + 1}` : "Bus"}
-                    value={b}
-                    onChange={(e) => ubahBus(i, e.target.value)}
-                    required={i === 0 ? true : undefined}
-                    kelasBungkus="min-w-0 flex-1 sm:max-w-sm"
-                    className="font-mono"
-                    aria-invalid={galat.busIds ? true : undefined}
-                  >
-                    <option value="">Pilih bus</option>
-                    {bus
-                      .filter((x) => x.aktif || String(x.id) === b)
-                      .map((x) => (
-                        <option key={x.id} value={x.id} disabled={busDipilih.has(String(x.id)) && String(x.id) !== b}>
-                          {x.nomorPolisi} · {x.namaKelas}
-                          {x.aktif ? "" : " (nonaktif)"}
-                        </option>
-                      ))}
-                  </Pilihan>
-                  {isi.bus.length > 1 && (
-                    <Tombol varian="bahaya-halus" ukuran="baris" onClick={() => set({ bus: isi.bus.filter((_, j) => j !== i) })} aria-label={`Hapus bus hari ke-${i + 1}`}>
-                      <X size={16} strokeWidth={1.5} aria-hidden />
-                    </Tombol>
-                  )}
-                </li>
+        <Bagian judul="Jadwal">
+          <Isian
+            label="Nama jadwal"
+            value={isi.nama}
+            onChange={(e) => set({ nama: e.target.value })}
+            required
+            maxLength={60}
+            placeholder="Pagi dari Kualanamu"
+            petunjuk="Nama yang dikenali staf, misalnya waktu dan kota berangkatnya"
+            galat={galat.nama}
+          />
+          <Pilihan
+            label="Rute"
+            value={isi.ruteId}
+            onChange={(e) => set({ ruteId: e.target.value })}
+            required
+            disabled={awal?.ruteTerkunci}
+            petunjuk={awal?.ruteTerkunci ? "Rute tidak bisa diganti setelah perjalanan dibuat. Buat jadwal baru untuk rute lain" : undefined}
+            galat={galat.ruteId}
+          >
+            <option value="">Pilih rute</option>
+            {rute
+              .filter((r) => r.aktif || String(r.id) === isi.ruteId)
+              .map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.nama}
+                  {r.aktif ? "" : " (nonaktif)"}
+                </option>
               ))}
-            </ol>
-            {galat.busIds && (
-              <Catatan jenis="bahaya" peran="alert">
-                {galat.busIds.join(" ")}
-              </Catatan>
-            )}
-            <div>
-              <Tombol
-                varian="kedua"
-                ukuran="kecil"
-                disabled={isi.bus.length >= MAKS_BUS}
-                ikon={<Plus size={16} strokeWidth={1.75} aria-hidden />}
-                onClick={() => set({ bus: [...isi.bus, ""] })}
-              >
-                Tambah bus bergilir
+          </Pilihan>
+          <Isian
+            label="Jam berangkat dari kota pertama"
+            type="time"
+            value={isi.jam}
+            onChange={(e) => set({ jam: e.target.value })}
+            required
+            petunjuk="Waktu Indonesia Barat (WIB)"
+            galat={galat.jamBerangkat}
+            kelasBungkus="sm:w-56"
+            className="font-mono"
+          />
+        </Bagian>
+
+        <Bagian judul="Hari operasi dan masa berlaku">
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-sm font-medium text-tinta">Hari operasi</legend>
+            <div className="flex flex-wrap gap-2">
+              {SEMUA_HARI.map((h) => {
+                const dipilih = isi.hari.includes(h);
+                return (
+                  <label
+                    key={h}
+                    className={gabung(
+                      "inline-flex h-11 min-w-12 cursor-pointer items-center justify-center rounded-kontrol border px-3 text-sm font-medium transition-colors duration-150 ease-keluar has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-aksen md:h-10",
+                      dipilih ? "border-tinta bg-tinta text-white" : "border-garis-isian bg-permukaan text-tinta-kedua hover:border-tinta-kedua",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="sr-only"
+                      checked={dipilih}
+                      onChange={() => set({ hari: dipilih ? isi.hari.filter((x) => x !== h) : [...isi.hari, h].sort((a, b) => a - b) })}
+                    />
+                    <span aria-hidden>{NAMA_HARI_PENDEK[h - 1]}</span>
+                    <span className="sr-only">{NAMA_HARI[h - 1]}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Tombol varian="halus" ukuran="kecil" onClick={() => set({ hari: SEMUA_HARI })}>
+                Setiap hari
+              </Tombol>
+              <Tombol varian="halus" ukuran="kecil" onClick={() => set({ hari: [1, 2, 3, 4, 5] })}>
+                Senin sampai Jumat
+              </Tombol>
+              <Tombol varian="halus" ukuran="kecil" onClick={() => set({ hari: [6, 7] })}>
+                Akhir pekan
               </Tombol>
             </div>
-          </Bagian>
+            {galat.hariOperasi && <p className="text-sm text-bahaya">{galat.hariOperasi.join(" ")}</p>}
+          </fieldset>
 
-        </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Isian label="Mulai berlaku" type="date" value={isi.dari} onChange={(e) => set({ dari: e.target.value })} required galat={galat.berlakuDari} className="font-mono" />
+            <Isian
+              label="Berlaku sampai"
+              type="date"
+              value={isi.tanpaAkhir ? "" : isi.sampai}
+              min={isi.dari || undefined}
+              onChange={(e) => set({ sampai: e.target.value })}
+              disabled={isi.tanpaAkhir}
+              required={isi.tanpaAkhir ? undefined : true}
+              galat={galat.berlakuSampai}
+              className="font-mono"
+            />
+          </div>
+          <KotakCentang
+            checked={isi.tanpaAkhir}
+            onChange={(e) => set({ tanpaAkhir: e.target.checked })}
+            label="Tanpa batas akhir"
+            petunjuk="Perjalanan terus dibuat otomatis sampai jadwal ini dinonaktifkan"
+          />
+        </Bagian>
 
-        <Pratinjau data={siap ? pratinjau : null} memuat={memuat && siap} siap={siap} ubah={Boolean(awal)} />
+        <Bagian judul="Bus" keterangan="Bila lebih dari satu, bus bergantian tiap hari menurut urutan ini, dihitung dari tanggal mulai berlaku.">
+          <ol className="flex flex-col gap-3">
+            {isi.bus.map((b, i) => (
+              <li key={i} className="flex items-end gap-2">
+                <Pilihan
+                  label={isi.bus.length > 1 ? `Bus hari ke-${i + 1}` : "Bus"}
+                  value={b}
+                  onChange={(e) => ubahBus(i, e.target.value)}
+                  required={i === 0 ? true : undefined}
+                  kelasBungkus="min-w-0 flex-1 sm:max-w-sm"
+                  className="font-mono"
+                  aria-invalid={galat.busIds ? true : undefined}
+                >
+                  <option value="">Pilih bus</option>
+                  {bus
+                    .filter((x) => x.aktif || String(x.id) === b)
+                    .map((x) => (
+                      <option key={x.id} value={x.id} disabled={busDipilih.has(String(x.id)) && String(x.id) !== b}>
+                        {x.nomorPolisi} · {x.namaKelas}
+                        {x.aktif ? "" : " (nonaktif)"}
+                      </option>
+                    ))}
+                </Pilihan>
+                {isi.bus.length > 1 && (
+                  <Tombol varian="bahaya-halus" ukuran="baris" onClick={() => set({ bus: isi.bus.filter((_, j) => j !== i) })} aria-label={`Hapus bus hari ke-${i + 1}`}>
+                    <X size={16} strokeWidth={1.5} aria-hidden />
+                  </Tombol>
+                )}
+              </li>
+            ))}
+          </ol>
+          {galat.busIds && (
+            <Catatan jenis="bahaya" peran="alert">
+              {galat.busIds.join(" ")}
+            </Catatan>
+          )}
+          <div>
+            <Tombol
+              varian="kedua"
+              ukuran="kecil"
+              disabled={isi.bus.length >= MAKS_BUS}
+              ikon={<Plus size={16} strokeWidth={1.75} aria-hidden />}
+              onClick={() => set({ bus: [...isi.bus, ""] })}
+            >
+              Tambah bus bergilir
+            </Tombol>
+          </div>
+        </Bagian>
 
-        <div className="flex flex-col-reverse gap-2 sm:flex-row lg:col-start-1 lg:row-start-2">
-          <Tombol type="submit" tunda={tunda}>
-            {awal ? "Simpan perubahan" : "Simpan jadwal"}
-          </Tombol>
-          <TautanTombol href="/admin/jadwal" varian="halus">
-            Batal
-          </TautanTombol>
-        </div>
-      </form>
+      </div>
+
+      <Pratinjau data={siap ? pratinjau : null} memuat={memuat && siap} siap={siap} ubah={Boolean(awal)} />
+
+      <div className="flex flex-col-reverse gap-2 sm:flex-row lg:col-start-1 lg:row-start-2">
+        <Tombol type="submit" tunda={tunda}>
+          {awal ? "Simpan perubahan" : "Simpan jadwal"}
+        </Tombol>
+        <TautanTombol href="/admin/jadwal" varian="halus">
+          Batal
+        </TautanTombol>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Next.js menyimpan halaman yang ditinggalkan beserta state-nya. Seluruh form dipasang ulang
+ * saat halaman disembunyikan, supaya isian, pesan galat, dan pratinjau lama tidak muncul lagi.
+ */
+export function FormJadwal(props: ComponentProps<typeof IsiFormJadwal>) {
+  return (
+    <SegarSaatKembali>
+      <IsiFormJadwal {...props} />
     </SegarSaatKembali>
   );
 }

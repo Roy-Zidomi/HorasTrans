@@ -17,6 +17,7 @@ import { LabelRingkas, Tombol, type UkuranTombol, type VarianTombol } from "./to
  */
 export function TombolHapus({
   label = "Hapus",
+  nama,
   periksa,
   jalankan,
   keSetelah,
@@ -25,6 +26,8 @@ export function TombolHapus({
   ikon,
 }: {
   label?: string;
+  /** Nama data di baris ini, dibacakan pembaca layar supaya tiap tombol berbeda. */
+  nama?: string;
   periksa: () => Promise<HasilAksi<RencanaHapus>>;
   jalankan: () => Promise<HasilAksi<{ pesan: string }>>;
   /** Alamat tujuan setelah berhasil (misalnya kembali ke daftar). */
@@ -71,6 +74,7 @@ export function TombolHapus({
     <>
       <Tombol varian={varian} ukuran={ukuran} ikon={ikon} onClick={buka}>
         {ukuran === "baris" && ikon ? <LabelRingkas>{label}</LabelRingkas> : label}
+        {nama && <span className="sr-only"> {nama}</span>}
       </Tombol>
       <Dialog
         terbuka={terbuka}
@@ -107,12 +111,14 @@ export function TombolHapus({
 /** Tombol aksi sekali tekan (aktifkan lagi, dsb.) yang memuat ulang data setelah berhasil. */
 export function TombolAksi({
   label,
+  nama,
   jalankan,
   varian = "halus",
   ukuran = "baris",
   ikon,
 }: {
   label: string;
+  nama?: string;
   jalankan: () => Promise<HasilAksi<{ pesan: string }>>;
   varian?: VarianTombol;
   ukuran?: UkuranTombol;
@@ -138,6 +144,7 @@ export function TombolAksi({
       }
     >
       {ukuran === "baris" && ikon ? <LabelRingkas>{label}</LabelRingkas> : label}
+      {nama && <span className="sr-only"> {nama}</span>}
     </Tombol>
   );
 }

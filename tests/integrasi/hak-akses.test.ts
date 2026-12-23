@@ -245,7 +245,7 @@ describe("O-08 hak akses: Admin diterima (pembanding, supaya penolakan di atas b
     const urutan = [
       "kota.buatKota", "kota.ubahKota", "kota.simpanTitikNaik", "rute.simpanRute", "armada.simpanKelas", "armada.simpanDenah",
       "armada.simpanBus", "tarif.buatTarif", "tarif.ubahTarif", "jadwal.pratinjauJadwal", "jadwal.simpanJadwal",
-      "akun.buatAkun", "akun.ubahAkun", "akun.aturUlangSandi", "akun.aturUlangDuaLangkah", "aturan.ubahAturan",
+      "akun.buatAkun", "akun.ubahAkun", "akun.aturUlangSandi", "aturan.ubahAturan",
     ];
     const sebelum = await potret();
     for (const nama of urutan) {

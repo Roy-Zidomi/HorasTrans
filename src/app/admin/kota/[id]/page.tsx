@@ -104,6 +104,7 @@ async function Isi({ params }: Pick<PageProps<"/admin/kota/[id]">, "params">) {
                       <TombolHapus
                         label="Hapus"
                         ikon={<Trash2 size={16} strokeWidth={1.5} aria-hidden />}
+                        nama={t.nama}
                         periksa={aksiRencanaHapusTitikNaik.bind(null, t.id)}
                         jalankan={aksiHapusTitikNaik.bind(null, t.id)}
                       />

@@ -1,6 +1,7 @@
 import { Bus, SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { BilahFilter, KerangkaFilter } from "@/komponen/ui/bilah-filter";
 import { Penomoran } from "@/komponen/ui/penomoran";
@@ -8,7 +9,7 @@ import { Status } from "@/komponen/ui/status";
 import { Tabel, Td, Th, Thead, Tr } from "@/komponen/ui/tabel";
 import { KepalaHalaman, KerangkaDaftar, Kosong } from "@/komponen/ui/tata";
 import { TautanTombol } from "@/komponen/ui/tombol";
-import { idDari, nomorHalaman, satu } from "@/lib/daftar";
+import { alamatDengan, idDari, nomorHalaman, satu } from "@/lib/daftar";
 import { formatHariTanggal, formatJam, hariIniWib, lewatHari, tanggalSah } from "@/lib/waktu";
 import { pilihanBus } from "@/server/layanan/armada";
 import { pilihanJadwal } from "@/server/layanan/jadwal";
@@ -90,6 +91,9 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/perjalanan">, "se
     status: saring.status,
     halaman: nomorHalaman(sp.hal),
   });
+
+  // Halaman di luar jangkauan (misalnya setelah baris terakhirnya dihapus): ke halaman terakhir yang berisi.
+  if (hasil.total > 0 && hasil.baris.length === 0) redirect(alamatDengan("/admin/perjalanan", saring, { hal: hasil.jumlahHalaman }));
 
   if (hasil.total === 0) {
     return adaSaringan ? (

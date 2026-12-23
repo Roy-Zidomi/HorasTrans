@@ -93,11 +93,12 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/kelas">, "searchP
                 {k.aktif ? (
                   <TombolHapus
                     ikon={<Trash2 size={16} strokeWidth={1.5} aria-hidden />}
+                    nama={k.nama}
                     periksa={aksiRencanaHapusKelas.bind(null, k.id)}
                     jalankan={aksiHapusKelas.bind(null, k.id)}
                   />
                 ) : (
-                  <TombolAksi label="Aktifkan" ikon={<RotateCcw size={16} strokeWidth={1.5} aria-hidden />} jalankan={aksiAktifkanKelas.bind(null, k.id)} />
+                  <TombolAksi label="Aktifkan" ikon={<RotateCcw size={16} strokeWidth={1.5} aria-hidden />} nama={k.nama} jalankan={aksiAktifkanKelas.bind(null, k.id)} />
                 )}
               </TdAksi>
             </Tr>

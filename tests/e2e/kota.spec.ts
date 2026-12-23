@@ -78,7 +78,7 @@ test.describe("O-02 panel admin: kota dan titik naik", () => {
     await expect(page.getByRole("heading", { name: "Medan", level: 1 })).toBeVisible();
 
     // Satu-satunya titik naik: server menolak dan menjelaskan alasannya.
-    await page.getByRole("button", { name: "Hapus", exact: true }).click();
+    await page.getByRole("button", { name: "Hapus Loket Medan" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText(/satu-satunya titik naik aktif di Medan/)).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Hapus permanen" })).toHaveCount(0);

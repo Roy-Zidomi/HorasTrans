@@ -68,6 +68,10 @@ Tanggal semua butir: 23 Desember 2026 (Tahap 1), kecuali disebut lain.
 | K-58 | `logging.serverFunctions` dimatikan | Saat pengembangan Next.js mencetak argumen setiap server action ke terminal, termasuk kata sandi dan kode verifikasi. |
 | K-59 | Admin tidak bisa menurunkan peran atau menonaktifkan akunnya sendiri | Mencegah admin terkunci dari panel karena salah klik. |
 | K-60 | Setelah masuk dan keluar, halaman dimuat penuh | Next.js menyimpan halaman yang ditinggalkan beserta isi formnya; muat penuh memastikan tidak ada sisa dari akun sebelumnya. |
+| K-61 | Sepuluh kode verifikasi salah per akun dalam 15 menit, dihitung lintas tantangan login | Tanpa ini, pemilik kata sandi curian bisa memulai login ulang terus-menerus untuk menebak kode enam angka (tiap tantangan memberi lima tebakan). |
+| K-62 | Keluar menaikkan `versi_sesi` | Cookie sesi JWT yang masih beredar di perangkat lain atau yang tersalin langsung tidak berlaku, bukan hanya cookie di peramban itu. |
+| K-63 | Admin boleh mengatur ulang kata sandi dan verifikasi dua langkah akunnya sendiri dari panel; panel memberi peringatan bahwa sesinya langsung berakhir | Melarangnya tidak menambah keamanan (admin tetap bisa membuat akun admin baru), dan admin tunggal perlu jalan untuk mengganti sandinya. Tindakan sensitif belum meminta kata sandi atau kode ulang; itu usulan untuk tahap berikutnya. |
+| K-64 | Batas laju per alamat IP membaca `X-Forwarded-For` | Saat dirilis, proxy di depan aplikasi harus menimpa header itu; kalau tidak, penyerang bisa memalsukannya. Batas per email dan per akun tidak bergantung pada header ini. |
 
 ## Panel admin
 
@@ -76,7 +80,8 @@ Tanggal semua butir: 23 Desember 2026 (Tahap 1), kecuali disebut lain.
 | K-70 | Sebelum menghapus, panel bertanya ke server apa yang akan terjadi: dihapus permanen, dinonaktifkan, atau ditolak, beserta alasannya | Admin tahu akibatnya sebelum menyetujui (PRD: admin melihat dampak sebelum menyimpan). |
 | K-71 | Pencarian, saringan, dan nomor halaman disimpan di alamat halaman | Bisa dimuat ulang, dibagikan, dan tombol kembali peramban tetap bekerja. |
 | K-72 | Titik peta diisi sebagai "lintang, bujur" dan dibuka lewat tautan OpenStreetMap | Bentuk itu yang disalin dari aplikasi peta; widget peta memerlukan layanan pihak ketiga. |
-| K-73 | Form tambah dan ubah dipasang ulang setiap kali halaman dibuka kembali | Next.js menyimpan halaman tersembunyi beserta isian lamanya. |
+| K-73 | Form tambah dan ubah dipasang ulang seutuhnya (isian, baris tambahan, pesan galat, pratinjau) setiap kali halamannya disembunyikan | Next.js menyimpan halaman yang ditinggalkan beserta state-nya. Pembungkus `SegarSaatKembali` harus berada di luar komponen yang memegang state; `tests/e2e/form-bersih.spec.ts` menjaganya. |
+| K-77 | Alamat daftar dengan nomor halaman di luar jangkauan dialihkan ke halaman terakhir yang berisi | Setelah baris terakhir di halaman terakhir dihapus, admin tidak melihat tabel kosong. |
 | K-74 | Bus yang masih dipakai jadwal aktif atau perjalanan mendatang belum bisa dinonaktifkan | Kalau tidak, perjalanan mendatang akan berjalan dengan bus nonaktif. |
 | K-75 | Rute dengan jadwal aktif belum bisa dinonaktifkan; jadwalnya harus dinonaktifkan dulu | Alasan yang sama. |
 | K-76 | Kota di rute aktif harus punya minimal satu titik naik yang dipakai | Tanpa itu penumpang tidak bisa memilih tempat naik. |
@@ -103,6 +108,8 @@ Arah desain ditetapkan dengan skill unslop sebelum komponen pertama ditulis.
 | K-85 | Aksi hapus di baris daftar berwarna netral dan baru merah saat disentuh | Warna bahaya tidak memenuhi tabel; penjelasan akibatnya ada di dialog konfirmasi. |
 | K-86 | Hanya tema terang | PRD tidak meminta tema gelap. Token warna sudah terpusat di `globals.css` bila kelak dibutuhkan. |
 | K-87 | Di ponsel, kolom pelengkap tabel diringkas di sel pertama dan aksi baris menjadi ikon | Tidak ada geser ke samping pada layar 360 px. |
+| K-88 | Di ponsel, bila saringan daftar lebih dari satu, saringan dilipat di balik tombol "Saringan" | Lima saringan bertumpuk mendorong daftar ratusan piksel ke bawah. |
+| K-89 | Tombol aksi di baris daftar menyebut nama datanya bagi pembaca layar ("Hapus Medan") | Tanpa itu semua tombol di tabel bernama sama. |
 
 ## Tes
 
@@ -113,3 +120,6 @@ Arah desain ditetapkan dengan skill unslop sebelum komponen pertama ditulis.
 | K-92 | Tes e2e masuk lewat antarmuka dengan kode TOTP sungguhan, sekali per peran | Verifikasi dua langkah ikut teruji di setiap kali jalan. |
 | K-93 | "Memanggil endpoint langsung" diuji dengan merekam permintaan server action milik admin lalu mengirim ulang dengan cookie peran lain | Itulah yang akan dilakukan penyerang yang mengetahui alamat dan isi permintaan. |
 | K-94 | Tes dua pembeli bersamaan menerima kode `23P01` atau `40P01` | Keduanya penolakan oleh PostgreSQL; lihat RANCANGAN.md bagian 4. Ada tes deterministik terpisah untuk "yang pertama tersimpan menang". |
+| K-95 | Di tes e2e, pencari berbasis label dan teks disaring ke elemen yang tampak (`isian`, `tampak` di `tests/e2e/bantuan.ts`) | Halaman yang baru ditinggalkan tetap ada di DOM dalam keadaan tersembunyi, jadi "Nomor polisi" bisa cocok dengan kotak "Cari nomor polisi" di halaman sebelumnya. Pencari berbasis peran sudah mengabaikan elemen tersembunyi. |
+| K-96 | Tes struktur membaca kode sumber: tiap halaman panel punya penjaga izin, tiap server action lewat `jalankanAksi`, tiap fungsi layanan yang menerima aktor diawali `wajibIzin`, dan tidak ada halaman yang menyentuh basis data | Halaman atau layanan baru yang lupa dijaga langsung menggagalkan tes, sebelum ada yang sempat memakainya. |
+| K-97 | Aksesibilitas diperiksa axe-core (aturan WCAG 2.0 sampai 2.2 tingkat A dan AA) pada setiap halaman, form ubah, dan dialog | Menangkap kontras, label, peran ARIA, dan struktur. Tidak menggantikan uji manual dengan pembaca layar, yang belum dilakukan. |

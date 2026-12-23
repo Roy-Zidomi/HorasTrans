@@ -149,6 +149,12 @@ describe("Panel admin: akun staf dan peran", () => {
     await expect(cocokSandi(sandiSementara, baris.kataSandiHash)).resolves.toBe(true);
     expect(baris).toMatchObject({ wajibGantiSandi: true, totpRahasia: null, totpAktifPada: null, totpLangkahTerakhir: null });
     expect(await db.$count(kodePemulihan, eq(kodePemulihan.penggunaId, kru.id))).toBe(0);
+    // Akun yang belum punya verifikasi dua langkah: tidak ada yang diatur ulang, sesi tidak diputus, log tidak ditulis.
+    const versi = (await akunDb(kru.id)).versiSesi;
+    const logSebelum = await db.$count(logAudit);
+    expect(await galatDari(() => aturUlangDuaLangkah(admin, kru.id))).toBeInstanceOf(GalatAturan);
+    expect((await akunDb(kru.id)).versiSesi).toBe(versi);
+    expect(await db.$count(logAudit)).toBe(logSebelum);
     // Log audit tidak pernah memuat kata sandi.
     const catatan = await db.select().from(logAudit).where(eq(logAudit.entitasId, kru.id));
     expect(JSON.stringify(catatan)).not.toContain(sandiSementara);

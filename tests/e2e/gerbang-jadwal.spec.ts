@@ -134,6 +134,7 @@ test.describe("Gerbang Tahap 1 (O-02): admin membuat jadwal satu bulan lewat pan
     await page.goto("/admin/tarif/baru");
     await isian(page, "Kota asal").selectOption({ label: "Dolok Sanggul" });
     await isian(page, "Kota tujuan").selectOption({ label: "Balige" });
+    await isian(page, "Kelas").selectOption({ label: "Reguler" });
     await isian(page, "Tarif").fill("45.000");
     await page.getByRole("button", { name: "Simpan tarif" }).click();
     await tungguPemberitahuan(page, "Tarif ditambahkan untuk dua arah");

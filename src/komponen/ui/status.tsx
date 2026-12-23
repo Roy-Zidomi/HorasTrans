@@ -13,11 +13,22 @@ const TAMPILAN: Record<JenisStatus, { ikon: LucideIcon; warnaIkon: string; warna
 };
 
 /** Status selalu berupa ikon dan teks, tidak pernah warna saja. */
-export function Status({ jenis, children, className }: { jenis: JenisStatus; children: ReactNode; className?: string }) {
+export function Status({
+  jenis,
+  children,
+  className,
+  lipat = false,
+}: {
+  jenis: JenisStatus;
+  children: ReactNode;
+  className?: string;
+  /** Izinkan teks panjang turun ke baris berikutnya. */
+  lipat?: boolean;
+}) {
   const { ikon: Ikon, warnaIkon, warnaTeks } = TAMPILAN[jenis];
   return (
-    <span className={gabung("inline-flex items-center gap-1.5 text-sm whitespace-nowrap", warnaTeks, className)}>
-      <Ikon size={16} strokeWidth={1.75} className={gabung("shrink-0", warnaIkon)} aria-hidden />
+    <span className={gabung("inline-flex gap-1.5 align-middle text-sm", lipat ? "items-start" : "items-center whitespace-nowrap", warnaTeks, className)}>
+      <Ikon size={16} strokeWidth={1.75} className={gabung("shrink-0", lipat && "mt-0.5", warnaIkon)} aria-hidden />
       {children}
     </span>
   );

@@ -6,6 +6,7 @@ import { Tabel, Td, Th, Thead, Tr } from "@/komponen/ui/tabel";
 import { Bagian, KepalaHalaman, KerangkaDaftar } from "@/komponen/ui/tata";
 import { idDari } from "@/lib/daftar";
 import { GalatTidakDitemukan } from "@/lib/galat";
+import { gabung } from "@/lib/kelas";
 import { formatTanggalJam } from "@/lib/waktu";
 import { ambilAudit } from "@/server/layanan/audit";
 import { wajibHalaman } from "@/server/sesi";
@@ -45,11 +46,16 @@ function susunBanding(sebelum: IsiData, sesudah: IsiData): BarisBanding[] {
     .map((k) => ({
       kunci: k,
       label: labelKunci(k),
-      sebelum: sebelum?.[k],
-      sesudah: sesudah?.[k],
+      sebelum: nilaiTampil(k, sebelum?.[k]),
+      sesudah: nilaiTampil(k, sesudah?.[k]),
       berubah: duaSisi && JSON.stringify(sebelum?.[k]) !== JSON.stringify(sesudah?.[k]),
     }))
     .sort((a, b) => Number(b.berubah) - Number(a.berubah) || a.label.localeCompare(b.label, "id"));
+}
+
+/** Peran tersimpan sebagai kata kunci ("loket"); di sini ditulis dengan labelnya. Nilai lain apa adanya. */
+function nilaiTampil(kunci: string, nilai: unknown): unknown {
+  return kunci === "peran" && typeof nilai === "string" ? labelPeranPelaku(nilai) : nilai;
 }
 
 function TanpaIsi() {
@@ -87,9 +93,9 @@ function Pasang({ label, nilai, nada }: { label: string; nilai: unknown; nada?: 
   );
 }
 
-function Butir({ label, children }: { label: string; children: ReactNode }) {
+function Butir({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className={gabung("flex min-w-0 flex-col gap-1", className)}>
       <dt className="text-xs text-tinta-kedua">{label}</dt>
       <dd className="wrap-anywhere text-tinta">{children}</dd>
     </div>
@@ -128,8 +134,9 @@ async function Isi({ params }: Pick<PageProps<"/admin/audit/[id]">, "params">) {
             <Butir label="Alamat IP">{c.alamatIp ? <span className="font-mono text-sm">{c.alamatIp}</span> : <TanpaIsi />}</Butir>
             <Butir label="Aksi">{labelAksi(c.aksi)}</Butir>
             <Butir label="Data">{labelEntitas(c.entitas)}</Butir>
+            {/* Id akun adalah UUID yang panjang, jadi diberi dua kolom supaya tidak terpotong di tengah. */}
             {c.entitasId && (
-              <Butir label="ID data">
+              <Butir label="ID data" className="sm:col-span-2">
                 <span className="font-mono text-sm">{c.entitasId}</span>
               </Butir>
             )}

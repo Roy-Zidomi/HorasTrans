@@ -277,6 +277,9 @@ export async function aturUlangDuaLangkah(aktor: AktorMungkin, id: string): Prom
   const idSah = urai(idAkun, id);
   return db.transaction(async (tx) => {
     const akun = await ambilUntukUbah(tx, idSah);
+    if (!akun.totpAktifPada) {
+      throw new GalatAturan(`${akun.nama} belum menyiapkan verifikasi dua langkah, jadi tidak ada yang perlu diatur ulang.`);
+    }
     await tx
       .update(pengguna)
       .set({ totpRahasia: null, totpAktifPada: null, totpLangkahTerakhir: null, versiSesi: sql`${pengguna.versiSesi} + 1` })

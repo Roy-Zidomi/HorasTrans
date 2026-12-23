@@ -154,6 +154,7 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/tarif">, "searchP
                 />
                 <TombolHapus
                   ikon={<Trash2 size={16} strokeWidth={1.5} aria-hidden />}
+                  nama={`tarif ${t.namaAsal} ke ${t.namaTujuan}`}
                   periksa={aksiRencanaHapusTarif.bind(null, t.id)}
                   jalankan={aksiHapusTarif.bind(null, t.id)}
                 />

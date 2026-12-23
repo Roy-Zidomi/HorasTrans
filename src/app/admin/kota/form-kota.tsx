@@ -45,7 +45,7 @@ function bacaTitik(data: FormData) {
 }
 
 /** Tambah kota: nama kota, alamat titik naik, titik peta (PRD "Panel admin"). */
-export function FormKotaBaru() {
+function IsiFormKotaBaru() {
   const router = useRouter();
   const { tampil } = usePemberitahuan();
   const { kirim, tunda, galat, pesan, refForm } = useKirim(aksiBuatKota, {
@@ -55,34 +55,32 @@ export function FormKotaBaru() {
     },
   });
   return (
-    <SegarSaatKembali>
-      <form
-        ref={refForm}
-        noValidate
-        className="flex max-w-2xl flex-col gap-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const data = new FormData(e.currentTarget);
-          kirim({ nama: data.get("nama"), titik: bacaTitik(data) });
-        }}
-      >
-        <GalatForm pesan={pesan} />
-        <Bagian judul="Kota">
-          <Isian label="Nama kota" name="nama" required maxLength={60} galat={galat.nama} />
-        </Bagian>
-        <Bagian judul="Titik naik pertama" keterangan="Tempat penumpang naik dan turun di kota ini. Titik lain bisa ditambahkan setelah kota tersimpan.">
-          <IsianTitik awalan="titik." galat={galat} />
-        </Bagian>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row">
-          <Tombol type="submit" tunda={tunda}>
-            Simpan kota
-          </Tombol>
-          <TautanTombol href="/admin/kota" varian="halus">
-            Batal
-          </TautanTombol>
-        </div>
-      </form>
-    </SegarSaatKembali>
+    <form
+      ref={refForm}
+      noValidate
+      className="flex max-w-2xl flex-col gap-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        kirim({ nama: data.get("nama"), titik: bacaTitik(data) });
+      }}
+    >
+      <GalatForm pesan={pesan} />
+      <Bagian judul="Kota">
+        <Isian label="Nama kota" name="nama" required maxLength={60} galat={galat.nama} />
+      </Bagian>
+      <Bagian judul="Titik naik pertama" keterangan="Tempat penumpang naik dan turun di kota ini. Titik lain bisa ditambahkan setelah kota tersimpan.">
+        <IsianTitik awalan="titik." galat={galat} />
+      </Bagian>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row">
+        <Tombol type="submit" tunda={tunda}>
+          Simpan kota
+        </Tombol>
+        <TautanTombol href="/admin/kota" varian="halus">
+          Batal
+        </TautanTombol>
+      </div>
+    </form>
   );
 }
 
@@ -178,5 +176,17 @@ export function TombolTitikNaik({ kotaId, namaKota, titik }: { kotaId: number; n
         </form>
       </Dialog>
     </>
+  );
+}
+
+/**
+ * Next.js menyimpan halaman yang ditinggalkan beserta state-nya. Seluruh form dipasang ulang
+ * saat halaman disembunyikan, supaya isian, pesan galat, dan pratinjau lama tidak muncul lagi.
+ */
+export function FormKotaBaru() {
+  return (
+    <SegarSaatKembali>
+      <IsiFormKotaBaru />
+    </SegarSaatKembali>
   );
 }
