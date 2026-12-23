@@ -15,6 +15,20 @@
       "when": 1797998173491,
       "tag": "0001_batasan_khusus",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798007687726,
+      "tag": "0002_penjualan_web",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798007708405,
+      "tag": "0003_batasan_penjualan",
+      "breakpoints": true
     }
   ]
 }

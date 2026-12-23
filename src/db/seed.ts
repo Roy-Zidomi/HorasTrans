@@ -70,9 +70,11 @@ export async function sudahBerisi(db: Db): Promise<boolean> {
 export async function kosongkanSemua(db: Db): Promise<void> {
   await db.execute(sql`
     TRUNCATE TABLE
-      tiket, perjalanan_kota, perjalanan, jadwal_bus, jadwal, tarif, masa_jual_khusus,
+      pengiriman, refund, notifikasi_pembayaran, pembayaran, peristiwa_pesanan, tiket, pesanan,
+      gateway_tiruan, pesan_tiruan,
+      perjalanan_kota, perjalanan, jadwal_bus, jadwal, tarif, masa_jual_khusus,
       bus, kursi, denah_kursi, kelas, rute_kota, rute, titik_naik,
-      kode_pemulihan, tantangan_masuk, batas_laju, log_audit, aturan_layanan, pengguna, kota
+      akun_oauth, kode_pemulihan, tantangan_masuk, batas_laju, log_audit, aturan_layanan, pengguna, kota
     RESTART IDENTITY CASCADE
   `);
   await db.execute(sql`INSERT INTO aturan_layanan (id) VALUES (1)`);

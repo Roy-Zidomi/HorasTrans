@@ -24,9 +24,11 @@ import { tambahMenit, wibKeUtc } from "@/lib/waktu";
 export async function kosongkan(): Promise<void> {
   await db.execute(sql`
     TRUNCATE TABLE
-      tiket, perjalanan_kota, perjalanan, jadwal_bus, jadwal, tarif, masa_jual_khusus,
+      pengiriman, refund, notifikasi_pembayaran, pembayaran, peristiwa_pesanan, tiket, pesanan,
+      gateway_tiruan, pesan_tiruan,
+      perjalanan_kota, perjalanan, jadwal_bus, jadwal, tarif, masa_jual_khusus,
       bus, kursi, denah_kursi, kelas, rute_kota, rute, titik_naik,
-      kode_pemulihan, tantangan_masuk, batas_laju, log_audit, aturan_layanan, pengguna, kota
+      akun_oauth, kode_pemulihan, tantangan_masuk, batas_laju, log_audit, aturan_layanan, pengguna, kota
     RESTART IDENTITY CASCADE
   `);
   await db.insert(aturanLayanan).values({ id: 1 });
@@ -167,7 +169,59 @@ export async function buatTarifDasar(dasar: DataDasar, berlakuDari = hari(-30)):
   );
 }
 
-/** Menaruh satu tiket langsung di tabel, melewati layanan aplikasi. */
+const ABJAD_KODE = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+let urutPesanan = 0;
+
+/** Kode booking sah yang unik per panggilan, untuk baris yang ditulis langsung ke tabel. */
+export function kodeUji(): string {
+  urutPesanan += 1;
+  let n = urutPesanan;
+  let ekor = "";
+  for (let i = 0; i < 5; i++) {
+    ekor = ABJAD_KODE[n % ABJAD_KODE.length]! + ekor;
+    n = Math.floor(n / ABJAD_KODE.length);
+  }
+  return `UJ${ekor}`;
+}
+
+/**
+ * Menaruh satu pesanan langsung di tabel, melewati layanan aplikasi. Titik naik dan turun
+ * diambil dari kota pada urutan itu. `lunas` menambah catatan pembayaran lunas, syarat
+ * basis data supaya tiketnya boleh berstatus terjual (Aturan 3).
+ */
+export async function isiPesanan(
+  perjalananId: number,
+  urutanNaik: number,
+  urutanTurun: number,
+  opsi: { lunas?: boolean; harga?: number } = {},
+): Promise<string> {
+  const harga = opsi.harga ?? 100_000;
+  const titik = (urutan: number) => sql`(
+    SELECT tn.id FROM titik_naik tn JOIN perjalanan_kota pk ON pk.kota_id = tn.kota_id
+    WHERE pk.perjalanan_id = ${perjalananId} AND pk.urutan = ${urutan} ORDER BY tn.id LIMIT 1
+  )`;
+  const baris = await db.execute<{ id: string }>(sql`
+    INSERT INTO pesanan (kode_booking, nama_pemesan, email, telepon, perjalanan_id, urutan_naik, urutan_turun,
+                         titik_naik_id, titik_turun_id, subtotal, total, status, batas_bayar_pada)
+    VALUES (${kodeUji()}, 'Pemesan Uji', 'uji@tes.lokal', '+6281200000000', ${perjalananId}, ${urutanNaik}, ${urutanTurun},
+            ${titik(urutanNaik)}, ${titik(urutanTurun)}, ${harga}, ${harga},
+            ${opsi.lunas ? "terbit" : "menunggu_bayar"}, now() + interval '15 minutes')
+    RETURNING id
+  `);
+  const id = baris[0]!.id;
+  if (opsi.lunas) {
+    await db.execute(sql`
+      INSERT INTO pembayaran (pesanan_id, penyedia, metode, nilai, referensi, status, kedaluwarsa_pada, lunas_pada, sumber_konfirmasi)
+      VALUES (${id}, 'uji', 'tunai', ${harga}, ${`UJI-${id}`}, 'lunas', now() + interval '15 minutes', now(), 'uji')
+    `);
+  }
+  return id;
+}
+
+/**
+ * Menaruh satu tiket langsung di tabel, melewati layanan aplikasi. Tiap tiket mendapat
+ * pesanan sendiri yang sudah lunas, supaya yang diuji benar-benar persediaan kursinya.
+ */
 export async function isiTiket(
   perjalananId: number,
   nomorKursi: string,
@@ -175,16 +229,36 @@ export async function isiTiket(
   turun: keyof typeof URUTAN,
   status: StatusTiket = "terjual",
 ): Promise<string> {
+  const pesananId = await isiPesanan(perjalananId, URUTAN[naik], URUTAN[turun], { lunas: true });
   const [baris] = await db
     .insert(tiket)
-    .values({ perjalananId, nomorKursi, urutanNaik: URUTAN[naik], urutanTurun: URUTAN[turun], status })
+    .values({ ...nilaiTiket(pesananId, perjalananId, nomorKursi, URUTAN[naik], URUTAN[turun]), status })
     .returning({ id: tiket.id });
   return baris!.id;
+}
+
+let urutToken = 0;
+
+/** Kolom tiket yang wajib ada tetapi tidak sedang diuji: nama, harga, token QR, batas kunci. */
+export function nilaiTiket(pesananId: string, perjalananId: number, nomorKursi: string, urutanNaik: number, urutanTurun: number) {
+  urutToken += 1;
+  return {
+    pesananId,
+    perjalananId,
+    nomorKursi,
+    urutanNaik,
+    urutanTurun,
+    namaPenumpang: "Penumpang Uji",
+    harga: 100_000,
+    tokenQr: `uji-${process.pid}-${Date.now()}-${urutToken}`,
+    kunciKedaluwarsaPada: new Date(Date.now() + 15 * 60_000),
+  };
 }
 
 const TABEL_POTRET = [
   "kota", "titik_naik", "rute", "rute_kota", "kelas", "denah_kursi", "kursi", "bus", "jadwal", "jadwal_bus",
   "perjalanan", "perjalanan_kota", "tiket", "tarif", "aturan_layanan", "masa_jual_khusus", "pengguna", "kode_pemulihan", "log_audit",
+  "pesanan", "peristiwa_pesanan", "pembayaran", "notifikasi_pembayaran", "refund", "pengiriman", "akun_oauth",
 ] as const;
 
 /** Sidik isi semua tabel. Dua potret yang sama berarti tidak ada satu baris pun yang berubah. */

@@ -1,10 +1,10 @@
 /**
- * Skema basis data Tahap 1 (Fondasi).
+ * Skema basis data: Tahap 1 (Fondasi) dan Tahap 2 (Penjualan web).
  *
  * Nama tabel dan kolom memakai istilah PRD (bahasa Indonesia) supaya data bisa
  * dibaca langsung oleh tim PO. Batasan yang tidak bisa dinyatakan Drizzle
  * (exclusion constraint, trigger) ada di migrasi SQL mentah:
- * drizzle/0001_batasan_khusus.sql.
+ * drizzle/0001_batasan_khusus.sql dan drizzle/0003_batasan_penjualan.sql.
  *
  * Aturan umum:
  * - Uang: integer rupiah (tanpa pecahan).
@@ -80,6 +80,8 @@ export const pengguna = pgTable(
     /** Dinaikkan saat sandi, peran, status, atau 2FA berubah; sesi lama langsung tidak berlaku. */
     versiSesi: integer("versi_sesi").notNull().default(1),
     masukTerakhirPada: waktu("masuk_terakhir_pada"),
+    /** Diisi saat pemilik email terbukti, misalnya lewat login Google. */
+    emailTerverifikasiPada: waktu("email_terverifikasi_pada"),
     ...cap,
   },
   (t) => [
@@ -87,6 +89,21 @@ export const pengguna = pgTable(
     check("pengguna_email_huruf_kecil", sql`email = lower(btrim(email))`),
     index("pengguna_peran_idx").on(t.peran, t.aktif),
   ],
+);
+
+/** Akun pihak ketiga (Google) yang tersambung ke akun penumpang. */
+export const akunOauth = pgTable(
+  "akun_oauth",
+  {
+    penyedia: text("penyedia").notNull(),
+    /** Id pengguna di penyedia (klaim `sub`), bukan email, karena email bisa berganti. */
+    idPenyedia: text("id_penyedia").notNull(),
+    penggunaId: uuid("pengguna_id")
+      .notNull()
+      .references(() => pengguna.id, { onDelete: "cascade" }),
+    dibuatPada: waktu("dibuat_pada").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.penyedia, t.idPenyedia] }), index("akun_oauth_pengguna_idx").on(t.penggunaId)],
 );
 
 export const kodePemulihan = pgTable(
@@ -395,23 +412,131 @@ export const perjalananKota = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Pesanan
+// ---------------------------------------------------------------------------
+
+/**
+ * Status pesanan mengikuti diagram PRD "Alur pemesanan". Dari delapan kotak di diagram:
+ * "Pilih kursi" terjadi sebelum pesanan dibuat dan tidak disimpan; "Naik bus" dan
+ * "Tidak hadir" adalah keadaan per tiket (Tahap 3); lima sisanya ada di sini.
+ */
+export const statusPesanan = pgEnum("status_pesanan", ["menunggu_bayar", "terbit", "kedaluwarsa", "dibatalkan", "refund"]);
+export const kanalPesanan = pgEnum("kanal_pesanan", ["web", "loket"]);
+
+/**
+ * Satu pesanan = satu perjalanan, satu ruas, satu sampai empat kursi.
+ * Harga dihitung server saat pesanan dibuat dan disalin ke sini (Aturan 6):
+ * perubahan tarif sesudahnya tidak mengubah baris ini.
+ */
+export const pesanan = pgTable(
+  "pesanan",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Kode yang dibacakan penumpang, misalnya K7M3Q9X. Tanpa huruf dan angka yang mudah tertukar. */
+    kodeBooking: text("kode_booking").notNull(),
+    kanal: kanalPesanan("kanal").notNull().default("web"),
+    /** Kosong bila dipesan sebagai tamu. */
+    penggunaId: uuid("pengguna_id").references(() => pengguna.id, { onDelete: "restrict" }),
+    namaPemesan: text("nama_pemesan").notNull(),
+    email: text("email").notNull(),
+    /** Format E.164. */
+    telepon: text("telepon").notNull(),
+    perjalananId: integer("perjalanan_id")
+      .notNull()
+      .references(() => perjalanan.id, { onDelete: "restrict" }),
+    urutanNaik: integer("urutan_naik").notNull(),
+    urutanTurun: integer("urutan_turun").notNull(),
+    titikNaikId: integer("titik_naik_id")
+      .notNull()
+      .references(() => titikNaik.id, { onDelete: "restrict" }),
+    titikTurunId: integer("titik_turun_id")
+      .notNull()
+      .references(() => titikNaik.id, { onDelete: "restrict" }),
+    /** Jumlah harga semua tiket, rupiah. */
+    subtotal: integer("subtotal").notNull(),
+    /** Biaya layanan per pesanan. PRD belum menetapkan nilainya; nol sampai diputuskan. */
+    biayaLayanan: integer("biaya_layanan").notNull().default(0),
+    total: integer("total").notNull(),
+    status: statusPesanan("status").notNull().default("menunggu_bayar"),
+    /** Batas bayar = akhir kunci kursi. */
+    batasBayarPada: waktu("batas_bayar_pada").notNull(),
+    dibayarPada: waktu("dibayar_pada"),
+    terbitPada: waktu("terbit_pada"),
+    dibatalkanPada: waktu("dibatalkan_pada"),
+    /** SHA-256 cookie perangkat, untuk membatasi pesanan belum dibayar per perangkat. */
+    perangkatHash: text("perangkat_hash"),
+    /** Dikirim peramban sekali per ringkasan, supaya tombol yang tertekan dua kali tidak membuat dua pesanan. */
+    kunciIdempoten: text("kunci_idempoten"),
+    /** Dinaikkan untuk mematikan tautan tiket yang sudah beredar. */
+    versiAkses: integer("versi_akses").notNull().default(1),
+    ...cap,
+  },
+  (t) => [
+    uniqueIndex("pesanan_kode_booking_unik").on(t.kodeBooking),
+    uniqueIndex("pesanan_kunci_idempoten_unik").on(t.kunciIdempoten).where(sql`kunci_idempoten IS NOT NULL`),
+    // Sasaran foreign key gabungan dari tiket: tiket selalu berada di perjalanan dan ruas pesanannya.
+    unique("pesanan_ruas_unik").on(t.id, t.perjalananId, t.urutanNaik, t.urutanTurun),
+    check("pesanan_kode_sah", sql`kode_booking ~ '^[A-HJ-KM-NP-Z2-9]{6,10}$'`),
+    check("pesanan_email_huruf_kecil", sql`email = lower(btrim(email))`),
+    check("pesanan_telepon_sah", sql`telepon ~ '^\\+[1-9][0-9]{7,14}$'`),
+    check("pesanan_ruas_sah", sql`urutan_naik >= 0 AND urutan_turun > urutan_naik`),
+    check("pesanan_uang_sah", sql`subtotal > 0 AND biaya_layanan >= 0 AND total = subtotal + biaya_layanan`),
+    foreignKey({
+      name: "pesanan_kota_naik_fk",
+      columns: [t.perjalananId, t.urutanNaik],
+      foreignColumns: [perjalananKota.perjalananId, perjalananKota.urutan],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "pesanan_kota_turun_fk",
+      columns: [t.perjalananId, t.urutanTurun],
+      foreignColumns: [perjalananKota.perjalananId, perjalananKota.urutan],
+    }).onDelete("restrict"),
+    index("pesanan_pengguna_idx").on(t.penggunaId, t.dibuatPada),
+    index("pesanan_perjalanan_idx").on(t.perjalananId),
+    // Pesanan belum dibayar: dicari worker (lepas kunci) dan pembatas per kontak serta per perangkat.
+    index("pesanan_menunggu_batas_idx").on(t.batasBayarPada).where(sql`status = 'menunggu_bayar'`),
+    index("pesanan_menunggu_email_idx").on(t.email).where(sql`status = 'menunggu_bayar'`),
+    index("pesanan_menunggu_telepon_idx").on(t.telepon).where(sql`status = 'menunggu_bayar'`),
+    index("pesanan_menunggu_perangkat_idx").on(t.perangkatHash).where(sql`status = 'menunggu_bayar'`),
+  ],
+);
+
+/** Riwayat pesanan: tiap perubahan status dan kejadian penting, hanya ditambah. */
+export const peristiwaPesanan = pgTable(
+  "peristiwa_pesanan",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    pesananId: uuid("pesanan_id")
+      .notNull()
+      .references(() => pesanan.id, { onDelete: "cascade" }),
+    /** Misalnya dibuat, pembayaran_dimulai, lunas, terbit, kedaluwarsa, dibatalkan, refund, kirim_ulang. */
+    jenis: text("jenis").notNull(),
+    keterangan: text("keterangan").notNull(),
+    data: jsonb("data").$type<Record<string, unknown> | null>(),
+    waktu: waktu("waktu").notNull().defaultNow(),
+  },
+  (t) => [index("peristiwa_pesanan_idx").on(t.pesananId, t.waktu)],
+);
+
+// ---------------------------------------------------------------------------
 // Tiket: persediaan kursi per ruas
 // ---------------------------------------------------------------------------
 
 export const statusTiket = pgEnum("status_tiket", ["terkunci", "terjual", "kedaluwarsa", "dibatalkan"]);
 
 /**
- * Tahap 1 hanya memuat kolom persediaan kursi. Tahap 2 menambah pesanan,
- * nama penumpang, harga, token QR, dan titik naik.
+ * Satu baris per kursi per penumpang.
  *
- * Batasan utama (di migrasi SQL mentah): untuk status terkunci dan terjual,
- * tidak boleh ada dua baris dengan perjalanan dan kursi yang sama yang ruasnya
- * tumpang tindih.
+ * Batasan utama (di migrasi SQL mentah):
+ * - untuk status terkunci dan terjual, tidak boleh ada dua baris dengan perjalanan dan
+ *   kursi yang sama yang ruasnya tumpang tindih (Aturan 1);
+ * - status hanya bisa menjadi terjual bila pesanannya punya pembayaran lunas (Aturan 3).
  */
 export const tiket = pgTable(
   "tiket",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    pesananId: uuid("pesanan_id").notNull(),
     perjalananId: integer("perjalanan_id")
       .notNull()
       .references(() => perjalanan.id, { onDelete: "restrict" }),
@@ -422,14 +547,25 @@ export const tiket = pgTable(
     ruas: int4range("ruas")
       .notNull()
       .generatedAlwaysAs(sql`int4range(urutan_naik, urutan_turun)`),
+    namaPenumpang: text("nama_penumpang").notNull(),
+    /** Harga ruas saat dipesan, rupiah. Dasar hitungan refund. */
+    harga: integer("harga").notNull(),
+    /** Isi QR: token acak, tanpa data pribadi (Aturan 10). */
+    tokenQr: text("token_qr").notNull(),
     status: statusTiket("status").notNull().default("terkunci"),
-    /** Batas kunci kursi. Diisi saat status terkunci. */
+    /** Batas kunci kursi. Wajib ada selama status terkunci. */
     kunciKedaluwarsaPada: waktu("kunci_kedaluwarsa_pada"),
+    terbitPada: waktu("terbit_pada"),
     ...cap,
   },
   (t) => [
     check("tiket_ruas_sah", sql`urutan_naik >= 0 AND urutan_turun > urutan_naik`),
     check("tiket_nomor_kursi_sah", sql`nomor_kursi = upper(btrim(nomor_kursi)) AND char_length(nomor_kursi) BETWEEN 1 AND 4`),
+    check("tiket_nama_sah", sql`nama_penumpang = btrim(nama_penumpang) AND char_length(nama_penumpang) BETWEEN 2 AND 80`),
+    check("tiket_harga_sah", sql`harga > 0`),
+    // Kunci tanpa batas waktu tidak akan pernah lepas.
+    check("tiket_kunci_berbatas", sql`status <> 'terkunci' OR kunci_kedaluwarsa_pada IS NOT NULL`),
+    uniqueIndex("tiket_token_qr_unik").on(t.tokenQr),
     // Kota naik dan turun harus benar-benar ada di perjalanan itu.
     foreignKey({
       name: "tiket_kota_naik_fk",
@@ -441,9 +577,200 @@ export const tiket = pgTable(
       columns: [t.perjalananId, t.urutanTurun],
       foreignColumns: [perjalananKota.perjalananId, perjalananKota.urutan],
     }).onDelete("restrict"),
+    // Tiket tidak bisa berada di perjalanan atau ruas yang berbeda dari pesanannya.
+    foreignKey({
+      name: "tiket_pesanan_fk",
+      columns: [t.pesananId, t.perjalananId, t.urutanNaik, t.urutanTurun],
+      foreignColumns: [pesanan.id, pesanan.perjalananId, pesanan.urutanNaik, pesanan.urutanTurun],
+    })
+      .onDelete("restrict")
+      .onUpdate("cascade"),
+    index("tiket_pesanan_idx").on(t.pesananId),
     index("tiket_perjalanan_status_idx").on(t.perjalananId, t.status),
     index("tiket_kunci_idx").on(t.kunciKedaluwarsaPada).where(sql`status = 'terkunci'`),
   ],
+);
+
+// ---------------------------------------------------------------------------
+// Pembayaran, notifikasi gateway, refund
+// ---------------------------------------------------------------------------
+
+export const statusPembayaran = pgEnum("status_pembayaran", ["menunggu", "lunas", "gagal", "kedaluwarsa", "dibatalkan"]);
+export const metodePembayaran = pgEnum("metode_pembayaran", ["qris", "va", "ewallet", "tunai"]);
+
+/** Petunjuk bayar yang ditampilkan ke penumpang; bentuknya bergantung pada gateway dan metode. */
+export type InstruksiBayar =
+  | { jenis: "alih"; url: string }
+  | { jenis: "va"; bank: string; nomor: string; url?: string }
+  | { jenis: "qris"; teksQr: string; url?: string }
+  | { jenis: "ewallet"; nama: string; url: string };
+
+/**
+ * Satu baris per percobaan bayar. `referensi` adalah nomor yang kita kirim ke gateway
+ * dan unik, sehingga notifikasi yang sama selalu jatuh ke baris yang sama (Aturan 4).
+ */
+export const pembayaran = pgTable(
+  "pembayaran",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pesananId: uuid("pesanan_id")
+      .notNull()
+      .references(() => pesanan.id, { onDelete: "restrict" }),
+    /** Nama adapter: tiruan, midtrans, atau loket (Tahap 3). */
+    penyedia: text("penyedia").notNull(),
+    metode: metodePembayaran("metode").notNull(),
+    nilai: integer("nilai").notNull(),
+    referensi: text("referensi").notNull(),
+    idTransaksiGateway: text("id_transaksi_gateway"),
+    status: statusPembayaran("status").notNull().default("menunggu"),
+    instruksi: jsonb("instruksi").$type<InstruksiBayar | null>(),
+    kedaluwarsaPada: waktu("kedaluwarsa_pada").notNull(),
+    /** Saat sistem ini menerima konfirmasi. */
+    lunasPada: waktu("lunas_pada"),
+    /** webhook, cek_status, atau loket. Tidak pernah dari halaman peramban (Aturan 3). */
+    sumberKonfirmasi: text("sumber_konfirmasi"),
+    /** Cek status terakhir ke gateway, untuk mengatur jarak antar pemeriksaan. */
+    diperiksaPada: waktu("diperiksa_pada"),
+    jumlahPeriksa: integer("jumlah_periksa").notNull().default(0),
+    ...cap,
+  },
+  (t) => [
+    uniqueIndex("pembayaran_referensi_unik").on(t.referensi),
+    // Satu pesanan hanya punya satu percobaan bayar yang masih menunggu.
+    uniqueIndex("pembayaran_satu_menunggu").on(t.pesananId).where(sql`status = 'menunggu'`),
+    check("pembayaran_nilai_sah", sql`nilai > 0`),
+    check("pembayaran_lunas_berwaktu", sql`status <> 'lunas' OR (lunas_pada IS NOT NULL AND sumber_konfirmasi IS NOT NULL)`),
+    index("pembayaran_pesanan_idx").on(t.pesananId),
+    index("pembayaran_menunggu_idx").on(t.diperiksaPada).where(sql`status = 'menunggu'`),
+  ],
+);
+
+/**
+ * Catatan setiap notifikasi yang diterima endpoint webhook, termasuk yang ditolak.
+ * Notifikasi berisi sama yang datang lagi tidak menambah baris, hanya menaikkan hitungan.
+ */
+export const notifikasiPembayaran = pgTable(
+  "notifikasi_pembayaran",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    penyedia: text("penyedia").notNull(),
+    /** SHA-256 isi mentah. */
+    sidik: text("sidik").notNull(),
+    referensi: text("referensi"),
+    tandaTanganSah: boolean("tanda_tangan_sah").notNull(),
+    statusGateway: text("status_gateway"),
+    /** diproses, duplikat, diabaikan, ditolak, atau galat. */
+    hasil: text("hasil").notNull(),
+    keterangan: text("keterangan"),
+    jumlahTerima: integer("jumlah_terima").notNull().default(1),
+    diterimaPada: waktu("diterima_pada").notNull().defaultNow(),
+    terakhirPada: waktu("terakhir_pada").notNull().defaultNow(),
+  },
+  (t) => [unique("notifikasi_pembayaran_sidik_unik").on(t.penyedia, t.sidik), index("notifikasi_pembayaran_referensi_idx").on(t.referensi)],
+);
+
+export const alasanRefund = pgEnum("alasan_refund", ["dibatalkan_penumpang", "dana_terlambat", "bayar_ganda", "dibatalkan_po"]);
+export const statusRefund = pgEnum("status_refund", ["menunggu", "diproses", "selesai", "gagal"]);
+
+/**
+ * Dana yang harus dikembalikan. Tahap 2 hanya menandai; pengiriman dananya dikerjakan
+ * Keuangan di Tahap 3 (O-07). Satu pembayaran paling banyak punya satu refund,
+ * sehingga notifikasi ganda tidak bisa membuat dua refund.
+ */
+export const refund = pgTable(
+  "refund",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pesananId: uuid("pesanan_id")
+      .notNull()
+      .references(() => pesanan.id, { onDelete: "restrict" }),
+    pembayaranId: uuid("pembayaran_id")
+      .notNull()
+      .references(() => pembayaran.id, { onDelete: "restrict" }),
+    alasan: alasanRefund("alasan").notNull(),
+    /** Dasar hitungan: jumlah harga tiket, atau seluruh dana untuk refund 100%. */
+    dasar: integer("dasar").notNull(),
+    persen: integer("persen").notNull(),
+    nilai: integer("nilai").notNull(),
+    status: statusRefund("status").notNull().default("menunggu"),
+    catatan: text("catatan"),
+    diselesaikanPada: waktu("diselesaikan_pada"),
+    ...cap,
+  },
+  (t) => [
+    unique("refund_pembayaran_unik").on(t.pembayaranId),
+    check("refund_nilai_sah", sql`persen BETWEEN 0 AND 100 AND dasar >= 0 AND nilai >= 0 AND nilai <= dasar`),
+    index("refund_pesanan_idx").on(t.pesananId),
+    index("refund_status_idx").on(t.status),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Pengiriman e-tiket
+// ---------------------------------------------------------------------------
+
+export const kanalPengiriman = pgEnum("kanal_pengiriman", ["email", "whatsapp", "sms"]);
+export const statusPengiriman = pgEnum("status_pengiriman", ["antre", "terkirim", "gagal"]);
+
+/**
+ * Satu baris per pesan yang harus sampai. Tiap kanal berdiri sendiri: kegagalan satu
+ * kanal tidak menahan kanal lain (PRD "Pengiriman tiket"). SMS dibuat sebagai cadangan
+ * ketika WhatsApp gagal.
+ */
+export const pengiriman = pgTable(
+  "pengiriman",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    pesananId: uuid("pesanan_id")
+      .notNull()
+      .references(() => pesanan.id, { onDelete: "cascade" }),
+    kanal: kanalPengiriman("kanal").notNull(),
+    /** otomatis (setelah lunas), kirim_ulang (diminta penumpang), atau cadangan (SMS pengganti WhatsApp). */
+    pemicu: text("pemicu").notNull().default("otomatis"),
+    tujuan: text("tujuan").notNull(),
+    status: statusPengiriman("status").notNull().default("antre"),
+    percobaan: integer("percobaan").notNull().default(0),
+    /** Kapan boleh dicoba lagi. Kosong setelah terkirim atau menyerah. */
+    cobaBerikutPada: waktu("coba_berikut_pada"),
+    galatTerakhir: text("galat_terakhir"),
+    idPesanPenyedia: text("id_pesan_penyedia"),
+    terkirimPada: waktu("terkirim_pada"),
+    ...cap,
+  },
+  (t) => [index("pengiriman_pesanan_idx").on(t.pesananId), index("pengiriman_antre_idx").on(t.cobaBerikutPada).where(sql`status = 'antre'`)],
+);
+
+// ---------------------------------------------------------------------------
+// Adapter tiruan (pengembangan dan tes)
+// ---------------------------------------------------------------------------
+
+/** Buku besar gateway pembayaran tiruan: keadaan transaksi menurut "gateway", terpisah dari tabel pembayaran. */
+export const gatewayTiruan = pgTable("gateway_tiruan", {
+  referensi: text("referensi").primaryKey(),
+  nilai: integer("nilai").notNull(),
+  metode: text("metode").notNull(),
+  /** menunggu, lunas, gagal, kedaluwarsa, atau dibatalkan. */
+  status: text("status").notNull().default("menunggu"),
+  kedaluwarsaPada: waktu("kedaluwarsa_pada").notNull(),
+  dibayarPada: waktu("dibayar_pada"),
+  dibuatPada: waktu("dibuat_pada").notNull().defaultNow(),
+});
+
+/** Kotak keluar adapter pesan tiruan: email, WhatsApp, dan SMS yang "terkirim" saat pengembangan. */
+export const pesanTiruan = pgTable(
+  "pesan_tiruan",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    kanal: kanalPengiriman("kanal").notNull(),
+    tujuan: text("tujuan").notNull(),
+    subjek: text("subjek"),
+    isi: text("isi").notNull(),
+    /** Nama dan ukuran lampiran; isinya tidak disimpan. */
+    lampiran: jsonb("lampiran").$type<{ nama: string; tipe: string; ukuran: number }[] | null>(),
+    berhasil: boolean("berhasil").notNull(),
+    dibuatPada: waktu("dibuat_pada").notNull().defaultNow(),
+  },
+  (t) => [index("pesan_tiruan_tujuan_idx").on(t.tujuan, t.dibuatPada)],
 );
 
 // ---------------------------------------------------------------------------
@@ -498,6 +825,8 @@ export const aturanLayanan = pgTable(
     persenRefundTengah: integer("persen_refund_tengah").notNull().default(75),
     persenRefundBawah: integer("persen_refund_bawah").notNull().default(0),
     persenRefundDibatalkanPo: integer("persen_refund_dibatalkan_po").notNull().default(100),
+    /** Batas pesanan belum dibayar per kontak dan per perangkat (PRD "Risiko": kursi dikunci massal). */
+    maksPesananBelumBayar: integer("maks_pesanan_belum_bayar").notNull().default(2),
     diubahPada: waktu("diubah_pada").notNull().defaultNow(),
     diubahOleh: uuid("diubah_oleh").references(() => pengguna.id, { onDelete: "set null" }),
   },
@@ -511,6 +840,7 @@ export const aturanLayanan = pgTable(
       "aturan_layanan_persen_sah",
       sql`persen_refund_atas BETWEEN 0 AND 100 AND persen_refund_tengah BETWEEN 0 AND 100 AND persen_refund_bawah BETWEEN 0 AND 100 AND persen_refund_dibatalkan_po BETWEEN 0 AND 100`,
     ),
+    check("aturan_layanan_belum_bayar_sah", sql`maks_pesanan_belum_bayar BETWEEN 1 AND 20`),
   ],
 );
 
@@ -583,6 +913,15 @@ export type Perjalanan = typeof perjalanan.$inferSelect;
 export type PerjalananKota = typeof perjalananKota.$inferSelect;
 export type Tiket = typeof tiket.$inferSelect;
 export type StatusTiket = (typeof statusTiket.enumValues)[number];
+export type Pesanan = typeof pesanan.$inferSelect;
+export type StatusPesanan = (typeof statusPesanan.enumValues)[number];
+export type Pembayaran = typeof pembayaran.$inferSelect;
+export type StatusPembayaran = (typeof statusPembayaran.enumValues)[number];
+export type MetodePembayaran = (typeof metodePembayaran.enumValues)[number];
+export type Refund = typeof refund.$inferSelect;
+export type AlasanRefund = (typeof alasanRefund.enumValues)[number];
+export type Pengiriman = typeof pengiriman.$inferSelect;
+export type KanalPengiriman = (typeof kanalPengiriman.enumValues)[number];
 export type Tarif = typeof tarif.$inferSelect;
 export type AturanLayanan = typeof aturanLayanan.$inferSelect;
 export type LogAudit = typeof logAudit.$inferSelect;

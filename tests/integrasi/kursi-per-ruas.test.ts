@@ -3,13 +3,15 @@
  * ke dua orang pada ruas yang tumpang tindih, dan penolakannya datang dari
  * PostgreSQL (exclusion constraint), bukan dari kode aplikasi.
  *
- * Semua tes menulis langsung ke tabel `tiket` tanpa lewat layanan aplikasi.
+ * Semua tes menulis langsung ke tabel `tiket` tanpa lewat layanan aplikasi. Sejak Tahap 2
+ * tiap tiket wajib punya pesanan, dan tiket terjual wajib punya pembayaran lunas; pembantu
+ * `isi` menyiapkan keduanya supaya yang diuji di sini tetap persediaan kursinya.
  */
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buatKoneksi, db, KODE_PG, sebagaiGalatPg } from "@/db/klien";
 import { tiket, type StatusTiket } from "@/db/skema";
-import { buatDataDasar, buatPerjalanan, kosongkan, URUTAN, type DataDasar } from "./bantuan";
+import { buatDataDasar, buatPerjalanan, isiPesanan, kosongkan, nilaiTiket, URUTAN, type DataDasar } from "./bantuan";
 
 const BATASAN = "tiket_kursi_ruas_tidak_tumpang_tindih";
 
@@ -18,11 +20,18 @@ type Kota = keyof typeof URUTAN;
 let dasar: DataDasar;
 let perjalananId: number;
 
-function isi(kursi: string, naik: Kota, turun: Kota, status: StatusTiket = "terjual", idPerjalanan = perjalananId) {
+async function isi(kursi: string, naik: Kota, turun: Kota, status: StatusTiket = "terjual", idPerjalanan = perjalananId) {
+  const pesananId = await isiPesanan(idPerjalanan, URUTAN[naik], URUTAN[turun], { lunas: true });
   return db
     .insert(tiket)
-    .values({ perjalananId: idPerjalanan, nomorKursi: kursi, urutanNaik: URUTAN[naik], urutanTurun: URUTAN[turun], status })
+    .values({ ...nilaiTiket(pesananId, idPerjalanan, kursi, URUTAN[naik], URUTAN[turun]), status })
     .returning({ id: tiket.id });
+}
+
+/** Nilai satu tiket terkunci beserta pesanannya, untuk tes yang menulis lewat koneksi sendiri. */
+async function nilaiTerkunci(kursi: string, naik: Kota, turun: Kota) {
+  const pesananId = await isiPesanan(perjalananId, URUTAN[naik], URUTAN[turun], { lunas: true });
+  return { ...nilaiTiket(pesananId, perjalananId, kursi, URUTAN[naik], URUTAN[turun]), status: "terkunci" as const };
 }
 
 /** Menjalankan aksi dan mengembalikan galat PostgreSQL yang dilemparnya. */
@@ -146,16 +155,11 @@ describe("P-03/O-03 kursi per ruas: exclusion constraint di PostgreSQL", () => {
     const a = buatKoneksi(process.env.DATABASE_URL!, { maks: 1 });
     const b = buatKoneksi(process.env.DATABASE_URL!, { maks: 1 });
     try {
-      const nilai = (naik: Kota, turun: Kota) => ({
-        perjalananId,
-        nomorKursi: "5A",
-        urutanNaik: URUTAN[naik],
-        urutanTurun: URUTAN[turun],
-        status: "terkunci" as const,
-      });
+      const nilaiA = await nilaiTerkunci("5A", "Medan", "Dolok Sanggul");
+      const nilaiB = await nilaiTerkunci("5A", "Kualanamu", "Sidikalang");
       const hasil = await Promise.allSettled([
-        a.db.transaction((tx) => tx.insert(tiket).values(nilai("Medan", "Dolok Sanggul"))),
-        b.db.transaction((tx) => tx.insert(tiket).values(nilai("Kualanamu", "Sidikalang"))),
+        a.db.transaction((tx) => tx.insert(tiket).values(nilaiA)),
+        b.db.transaction((tx) => tx.insert(tiket).values(nilaiB)),
       ]);
 
       const berhasil = hasil.filter((h) => h.status === "fulfilled");
@@ -182,11 +186,13 @@ describe("P-03/O-03 kursi per ruas: exclusion constraint di PostgreSQL", () => {
     const b = buatKoneksi(process.env.DATABASE_URL!, { maks: 1 });
     const jeda = (ms: number) => new Promise((selesai) => setTimeout(selesai, ms));
     try {
+      const nilaiPertama = await nilaiTerkunci("5A", "Medan", "Sidikalang");
+      const nilaiKedua = await nilaiTerkunci("5A", "Kualanamu", "Dolok Sanggul");
       let lepas = () => {};
       const ditahan = new Promise<void>((selesai) => (lepas = selesai));
       // Pembeli pertama sudah menulis kuncinya tetapi transaksinya belum selesai.
       const pertama = a.db.transaction(async (tx) => {
-        await tx.insert(tiket).values({ perjalananId, nomorKursi: "5A", urutanNaik: URUTAN.Medan, urutanTurun: URUTAN.Sidikalang, status: "terkunci" });
+        await tx.insert(tiket).values(nilaiPertama);
         await ditahan;
       });
       await jeda(150);
@@ -194,7 +200,7 @@ describe("P-03/O-03 kursi per ruas: exclusion constraint di PostgreSQL", () => {
       let keduaSelesai = false;
       const kedua = b.db
         .insert(tiket)
-        .values({ perjalananId, nomorKursi: "5A", urutanNaik: URUTAN.Kualanamu, urutanTurun: URUTAN["Dolok Sanggul"], status: "terkunci" })
+        .values(nilaiKedua)
         .then(
           () => ({ ok: true as const }),
           (e: unknown) => ({ ok: false as const, galat: sebagaiGalatPg(e) }),
@@ -225,17 +231,13 @@ describe("P-03/O-03 kursi per ruas: exclusion constraint di PostgreSQL", () => {
       ["Medan", "Sidikalang"],
       ["Sidikalang", "Dolok Sanggul"],
     ];
-    await db.insert(tiket).values(
-      kursi.flatMap((nomorKursi) =>
-        ruas.map(([naik, turun]) => ({
-          perjalananId,
-          nomorKursi,
-          urutanNaik: URUTAN[naik],
-          urutanTurun: URUTAN[turun],
-          status: "terjual" as const,
-        })),
-      ),
-    );
+    // Satu pesanan lunas per ruas; ke-28 kursinya menjadi tiket pesanan itu.
+    for (const [naik, turun] of ruas) {
+      const pesananId = await isiPesanan(perjalananId, URUTAN[naik], URUTAN[turun], { lunas: true });
+      await db.insert(tiket).values(
+        kursi.map((nomorKursi) => ({ ...nilaiTiket(pesananId, perjalananId, nomorKursi, URUTAN[naik], URUTAN[turun]), status: "terjual" as const })),
+      );
+    }
 
     const galat = await galatDari(() => isi("3C", "Kualanamu", "Dolok Sanggul"));
     expect(galat?.constraint_name).toBe(BATASAN);
@@ -244,8 +246,14 @@ describe("P-03/O-03 kursi per ruas: exclusion constraint di PostgreSQL", () => {
 
 describe("P-03 keutuhan data tiket", () => {
   it("menolak ruas terbalik atau kosong (kota turun harus setelah kota naik)", async () => {
-    const terbalik = await galatDari(() => isi("5A", "Sidikalang", "Medan"));
-    const kosong = await galatDari(() => isi("5A", "Medan", "Medan"));
+    // Pesanannya sah (Medan-Sidikalang); yang salah adalah ruas pada tiketnya.
+    const pesananId = await isiPesanan(perjalananId, URUTAN.Medan, URUTAN.Sidikalang, { lunas: true });
+    const terbalik = await galatDari(() =>
+      db.insert(tiket).values({ ...nilaiTiket(pesananId, perjalananId, "5A", URUTAN.Sidikalang, URUTAN.Medan), status: "terjual" }),
+    );
+    const kosong = await galatDari(() =>
+      db.insert(tiket).values({ ...nilaiTiket(pesananId, perjalananId, "5A", URUTAN.Medan, URUTAN.Medan), status: "terjual" }),
+    );
 
     // Ruas terbalik sudah gagal saat PostgreSQL menghitung kolom int4range (22000: batas bawah
     // melebihi batas atas), sebelum CHECK diperiksa. Ruas kosong ditolak oleh CHECK tiket_ruas_sah.
@@ -256,18 +264,16 @@ describe("P-03 keutuhan data tiket", () => {
   });
 
   it("menolak kota naik atau turun yang tidak ada di perjalanan itu", async () => {
-    const galat = await galatDari(() =>
-      db.insert(tiket).values({ perjalananId, nomorKursi: "5A", urutanNaik: 2, urutanTurun: 9, status: "terjual" }),
-    );
+    const pesananId = await isiPesanan(perjalananId, 2, 3, { lunas: true });
+    const galat = await galatDari(() => db.insert(tiket).values({ ...nilaiTiket(pesananId, perjalananId, "5A", 2, 9), status: "terjual" }));
 
     expect(galat?.code).toBe(KODE_PG.fkDilanggar);
     expect(galat?.constraint_name).toBe("tiket_kota_turun_fk");
   });
 
   it("menolak nomor kursi yang tidak dinormalkan, supaya 5a dan 5A tidak dianggap dua kursi", async () => {
-    const galat = await galatDari(() =>
-      db.insert(tiket).values({ perjalananId, nomorKursi: "5a", urutanNaik: 1, urutanTurun: 2, status: "terjual" }),
-    );
+    const pesananId = await isiPesanan(perjalananId, 1, 2, { lunas: true });
+    const galat = await galatDari(() => db.insert(tiket).values({ ...nilaiTiket(pesananId, perjalananId, "5a", 1, 2), status: "terjual" }));
 
     expect(galat?.code).toBe(KODE_PG.cekDilanggar);
     expect(galat?.constraint_name).toBe("tiket_nomor_kursi_sah");
