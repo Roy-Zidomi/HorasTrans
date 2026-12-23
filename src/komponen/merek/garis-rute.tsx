@@ -90,3 +90,23 @@ export function PasanganKota({ asal, tujuan, className }: { asal: string; tujuan
     </span>
   );
 }
+
+/** Urutan kota dalam satu baris, dengan penghubung garis rute kecil. Untuk daftar dan ringkasan. */
+export function UrutanKota({ kota, className }: { kota: string[]; className?: string }) {
+  return (
+    <span className={gabung("inline-flex flex-wrap items-center gap-x-2 gap-y-1", className)}>
+      {kota.map((nama, i) => (
+        <span key={`${nama}-${i}`} className="inline-flex items-center gap-2">
+          {i > 0 && (
+            <span aria-hidden className="inline-flex items-center">
+              <span className="h-px w-3 bg-aksen/50" />
+              <span className={gabung("size-1.5 rounded-full border border-aksen", i === kota.length - 1 && "bg-aksen")} />
+            </span>
+          )}
+          {i > 0 && <span className="sr-only">lalu</span>}
+          <span>{nama}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
