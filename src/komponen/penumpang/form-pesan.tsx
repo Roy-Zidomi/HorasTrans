@@ -163,8 +163,9 @@ function Form(p: PropsFormPesan & { kunciDraf: string }) {
         setLangkah("isi");
         fokusSalah();
       }
-      // Harga atau ketersediaan berubah: ambil lagi data halaman ini dari server.
-      if (hasil.kode === "HARGA_BERUBAH") router.refresh();
+      // Harga atau ketersediaan berubah: ambil lagi data halaman ini dari server. Untuk kursi yang
+      // diambil orang lain, halaman lalu menyebut kursi mana yang hilang dan menawarkan pilih ulang.
+      if (hasil.kode === "HARGA_BERUBAH" || hasil.kode === "KURSI_DIAMBIL") router.refresh();
     });
   }
 
@@ -204,20 +205,21 @@ function Form(p: PropsFormPesan & { kunciDraf: string }) {
 
         <div className="flex flex-col gap-3 rounded-kartu border border-tinta bg-permukaan p-4 md:p-5">
           <p className="text-sm font-medium text-tinta">E-tiket dikirim ke kontak ini. Sudah benar?</p>
+          {/* Ikon berada di dalam dt supaya dl hanya berisi pasangan dt dan dd. */}
           <dl className="flex flex-col gap-3">
-            <div className="flex items-start gap-3">
-              <Mail size={18} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0 text-tinta-redup" />
-              <div className="flex min-w-0 flex-col">
-                <dt className="text-sm text-tinta-kedua">Email</dt>
-                <dd className="text-base font-medium break-all text-tinta">{email}</dd>
-              </div>
+            <div className="relative flex min-w-0 flex-col pl-8">
+              <dt className="text-sm text-tinta-kedua">
+                <Mail size={18} strokeWidth={1.75} aria-hidden className="absolute top-0.5 left-0 text-tinta-redup" />
+                Email
+              </dt>
+              <dd className="text-base font-medium break-all text-tinta">{email}</dd>
             </div>
-            <div className="flex items-start gap-3">
-              <MessageCircle size={18} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0 text-tinta-redup" />
-              <div className="flex min-w-0 flex-col">
-                <dt className="text-sm text-tinta-kedua">Nomor telepon (WhatsApp)</dt>
-                <dd className="font-mono text-base font-medium text-tinta">{tulisTelepon(telepon)}</dd>
-              </div>
+            <div className="relative flex min-w-0 flex-col pl-8">
+              <dt className="text-sm text-tinta-kedua">
+                <MessageCircle size={18} strokeWidth={1.75} aria-hidden className="absolute top-0.5 left-0 text-tinta-redup" />
+                Nomor telepon (WhatsApp)
+              </dt>
+              <dd className="font-mono text-base font-medium text-tinta">{tulisTelepon(telepon)}</dd>
             </div>
           </dl>
           <div>
@@ -260,6 +262,7 @@ function Form(p: PropsFormPesan & { kunciDraf: string }) {
   const perluTelepon = !p.profil || !p.profil.telepon;
   return (
     <form
+      method="post"
       ref={refForm}
       noValidate
       className="flex flex-col gap-8"

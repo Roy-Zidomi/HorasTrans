@@ -20,7 +20,7 @@ import { formatRupiah } from "@/lib/uang";
 import { formatDurasi, formatJam, formatTanggalJam, formatTanggalPanjang, hariIniWib, tanggalWib } from "@/lib/waktu";
 import { akunPenumpang } from "@/server/layanan/akses";
 import { ambilPesanan } from "@/server/layanan/pesanan";
-import type { KirimRinci, RincianPesanan } from "@/server/layanan/rincian";
+import type { KirimRinci, RefundRinci, RincianPesanan } from "@/server/layanan/rincian";
 import { ambilPemesan } from "@/server/pemesan";
 import { qrSvg } from "@/server/tiket/qr";
 
@@ -218,18 +218,22 @@ function Refund({ r }: { r: RincianPesanan }) {
     );
   }
   const LABEL_STATUS = { menunggu: "menunggu diproses bagian keuangan", diproses: "sedang diproses", selesai: "sudah dikembalikan", gagal: "gagal diproses, hubungi layanan pelanggan" } as const;
+  const LABEL_ALASAN: Record<RefundRinci["alasan"], string> = {
+    dibatalkan_penumpang: "Dibatalkan pemesan",
+    dibatalkan_po: `Perjalanan dibatalkan ${NAMA_PO}`,
+    dana_terlambat: "Dana masuk setelah kursi terjual",
+    bayar_ganda: "Pesanan terbayar dua kali",
+  };
   return (
     <Blok id="judul-refund" judul="Refund">
       <dl className="flex flex-col divide-y divide-garis rounded-kartu border border-garis bg-permukaan px-4 md:px-5">
         {r.refund.map((f, i) => (
-          <div key={i} className="flex flex-col gap-1 py-3">
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-sm text-tinta-kedua">
-                {f.alasan === "dibatalkan_po" ? `Perjalanan dibatalkan ${NAMA_PO}` : f.alasan === "dana_terlambat" ? "Dana masuk setelah kursi terjual" : "Dibatalkan pemesan"} · {f.persen}% dari {formatRupiah(f.dasar)}
-              </dt>
-              <dd className="font-mono text-lg font-medium text-tinta">{formatRupiah(f.nilai)}</dd>
-            </div>
-            <p className="text-sm text-tinta-kedua">Status: {LABEL_STATUS[f.status]}</p>
+          <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-3">
+            <dt className="text-sm text-tinta-kedua">
+              {LABEL_ALASAN[f.alasan]} · {f.persen}% dari {formatRupiah(f.dasar)}
+            </dt>
+            <dd className="font-mono text-lg font-medium text-tinta">{formatRupiah(f.nilai)}</dd>
+            <dd className="col-span-2 text-sm text-tinta-kedua">Status: {LABEL_STATUS[f.status]}</dd>
           </div>
         ))}
       </dl>
@@ -343,6 +347,8 @@ async function Isi({ params }: PageProps<"/pesanan/[kode]">) {
       <Perjalanan r={r} />
       {r.status !== "terbit" && <Penumpang r={r} />}
       <Harga r={r} />
+      {/* Pesanan yang terbayar dua kali tetap terbit; pembayaran keduanya dikembalikan penuh. */}
+      {r.status === "terbit" && r.refund.length > 0 && <Refund r={r} />}
       {r.status === "terbit" && <Pengiriman r={r} />}
 
       {(r.status === "dibatalkan" || r.status === "refund") && (

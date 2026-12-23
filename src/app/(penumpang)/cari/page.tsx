@@ -102,7 +102,7 @@ function UrutDanSaring({ p, hasil }: { p: ParamCari; hasil: HasilCari }) {
                 <Link href={alamatCari({ ...p, waktu: ganti(b) })} aria-current={aktif ? "true" : undefined} title={LABEL_BAGIAN_HARI[b]} className={pilihan(aktif)}>
                   {aktif && <Check size={14} strokeWidth={2} aria-hidden />}
                   {nama}
-                  <span className="sr-only">, {jam}</span>
+                  <span className="sr-only"> ({jam})</span>
                 </Link>
               </li>
             );
@@ -176,7 +176,7 @@ function KartuJadwal({ j, hasil }: { j: PilihanPerjalanan; hasil: HasilCari }) {
         </div>
         {j.bisaDipesan ? (
           <TautanTombol href={alamatKursi(j.perjalananId, { naik: j.urutanNaik, turun: j.urutanTurun, penumpang: hasil.penumpang })}>
-            Pilih kursi<span className="sr-only">, berangkat {formatJam(j.berangkatPada)}</span>
+            Pilih kursi<span className="sr-only"> untuk berangkat {formatJam(j.berangkatPada)}</span>
           </TautanTombol>
         ) : (
           <Status jenis="nonaktif" lipat className="max-w-64">

@@ -37,6 +37,7 @@ function PilihMetode({ kode, total, awal, onSelesai }: { kode: string; total: nu
 
   return (
     <form
+      method="post"
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
@@ -111,19 +112,20 @@ function Instruksi({ b, total }: { b: BayarBerjalanTampil; total: number }) {
       )}
       {i.jenis === "va" && (
         <dl className="flex flex-col divide-y divide-garis rounded-kontrol border border-garis">
-          <div className="flex items-center justify-between gap-3 px-4 py-3">
-            <div className="flex min-w-0 flex-col">
-              <dt className="text-sm text-tinta-kedua">Nomor virtual account {i.bank}</dt>
-              <dd className="font-mono text-lg font-medium break-all text-tinta">{i.nomor}</dd>
-            </div>
-            <Salin teks={i.nomor} label="Salin" />
+          {/* Tiap baris: istilah, nilainya, dan tombol salin di kolom kanan (dd kedua). */}
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3">
+            <dt className="text-sm text-tinta-kedua">Nomor virtual account {i.bank}</dt>
+            <dd className="col-start-1 font-mono text-lg font-medium break-all text-tinta">{i.nomor}</dd>
+            <dd className="col-start-2 row-span-2 row-start-1">
+              <Salin teks={i.nomor} label="Salin" keterangan="nomor virtual account" />
+            </dd>
           </div>
-          <div className="flex items-center justify-between gap-3 px-4 py-3">
-            <div className="flex min-w-0 flex-col">
-              <dt className="text-sm text-tinta-kedua">Nominal transfer</dt>
-              <dd className="font-mono text-lg font-medium text-tinta">{formatRupiah(total)}</dd>
-            </div>
-            <Salin teks={String(total)} label="Salin" />
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3">
+            <dt className="text-sm text-tinta-kedua">Nominal transfer</dt>
+            <dd className="col-start-1 font-mono text-lg font-medium text-tinta">{formatRupiah(total)}</dd>
+            <dd className="col-start-2 row-span-2 row-start-1">
+              <Salin teks={String(total)} label="Salin" keterangan="nominal transfer" />
+            </dd>
           </div>
         </dl>
       )}
