@@ -72,6 +72,8 @@ const ALAMAT = Array.from({ length: JUMLAH_SERVER }, (_, i) => `http://127.0.0.1
 const alamatUntuk = (nomor: number): string => ALAMAT[nomor % ALAMAT.length]!;
 const URL_BEBAN = process.env.DATABASE_URL_BEBAN ?? "postgres://horastrans:horastrans_lokal@127.0.0.1:54329/horastrans_beban";
 const BATAS_MS = 180_000;
+/** Galat Next.js dan galat tak terduga dari kode aplikasi di log server; sama dengan tests/e2e/log-server.akhir.ts. */
+const GALAT_SERVER = /Next\.js encountered|Error: Route "|⨯|unhandled|uncaught|galat tak terduga|gagal memproses notifikasi|gagal mengirim e-tiket|gagal membuat transaksi/i;
 const NEXT = path.resolve("node_modules/next/dist/bin/next");
 const MANIFES = path.resolve(".next/server/server-reference-manifest.json");
 
@@ -751,7 +753,7 @@ async function utama(): Promise<boolean> {
     });
 
     // ----- Penutup -----
-    const galatServer = server.flatMap((s) => s.catatan).filter((baris) => /galat tak terduga|⨯|unhandled|uncaught/i.test(baris));
+    const galatServer = server.flatMap((s) => s.catatan).filter((baris) => GALAT_SERVER.test(baris));
     const penutup: Tahap = {
       judul: "Penutup",
       angka: [["permintaan pesanan lewat HTTP", angka(gelombang1.hasil.length + gelombang2.hasil.length + gelombang4.hasil.length)]],
