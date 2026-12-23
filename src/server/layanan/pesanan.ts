@@ -323,6 +323,8 @@ export type BarisPesananSaya = {
   total: number;
   dibuatPada: Date;
   batasBayarPada: Date;
+  /** Batas bayar sudah lewat walaupun worker belum sempat mengubah statusnya. */
+  lewatBatas: boolean;
 };
 
 /** Riwayat pesanan akun penumpang yang sedang masuk. */
@@ -339,13 +341,15 @@ export async function daftarPesananSaya(pemesan: Pemesan): Promise<BarisPesananS
     total: number;
     dibuat_ms: number;
     batas_ms: number;
+    lewat_batas: boolean;
   }>(sql`
     SELECT p.kode_booking AS kode, p.status, kn.nama AS kota_naik, kt.nama AS kota_turun,
            (extract(epoch FROM pn.berangkat_pada) * 1000)::float8 AS berangkat_ms,
            (SELECT count(*)::int FROM tiket t WHERE t.pesanan_id = p.id) AS jumlah_kursi,
            p.total,
            (extract(epoch FROM p.dibuat_pada) * 1000)::float8 AS dibuat_ms,
-           (extract(epoch FROM p.batas_bayar_pada) * 1000)::float8 AS batas_ms
+           (extract(epoch FROM p.batas_bayar_pada) * 1000)::float8 AS batas_ms,
+           (p.status = 'menunggu_bayar' AND p.batas_bayar_pada <= now()) AS lewat_batas
     FROM pesanan p
     JOIN perjalanan_kota pn ON pn.perjalanan_id = p.perjalanan_id AND pn.urutan = p.urutan_naik
     JOIN perjalanan_kota pt ON pt.perjalanan_id = p.perjalanan_id AND pt.urutan = p.urutan_turun
@@ -365,6 +369,7 @@ export async function daftarPesananSaya(pemesan: Pemesan): Promise<BarisPesananS
     total: b.total,
     dibuatPada: new Date(b.dibuat_ms),
     batasBayarPada: new Date(b.batas_ms),
+    lewatBatas: b.lewat_batas,
   }));
 }
 
@@ -430,6 +435,35 @@ export async function profilPemesan(pemesan: Pemesan): Promise<ProfilPemesan | n
   if (!akun) return null;
   const [profil] = await db.select({ nama: pengguna.nama, email: pengguna.email, telepon: pengguna.telepon }).from(pengguna).where(eq(pengguna.id, akun.id));
   return profil ?? null;
+}
+
+/**
+ * Pesanan aktif milik peminta yang memegang salah satu kursi itu pada ruas tersebut; null bila tidak ada.
+ * Dipakai halaman data penumpang: bila kursi yang dipilih ternyata sudah ada di pesanannya sendiri
+ * (misalnya setelah menekan tombol kembali), ia ditunjukkan pesanan itu, bukan "kursi sudah diambil".
+ * Hanya pesanan yang memang boleh dibuka peminta yang dikembalikan (aturan yang sama dengan `wajibAksesPesanan`).
+ */
+export async function pesananPemegangKursi(pemesan: Pemesan, p: { perjalananId: number; urutanNaik: number; urutanTurun: number; kursi: string[] }): Promise<string | null> {
+  const akun = akunPenumpang(pemesan);
+  const kode = pemesan.akses.map((a) => a.kode);
+  if (p.kursi.length === 0 || (!akun && kode.length === 0)) return null;
+  const calon = await db
+    .selectDistinct({ kode: pesanan.kodeBooking, versi: pesanan.versiAkses, penggunaId: pesanan.penggunaId, dibuatPada: pesanan.dibuatPada })
+    .from(tiket)
+    .innerJoin(pesanan, eq(pesanan.id, tiket.pesananId))
+    .where(
+      and(
+        eq(tiket.perjalananId, p.perjalananId),
+        inArray(tiket.nomorKursi, p.kursi),
+        inArray(tiket.status, ["terkunci", "terjual"]),
+        sql`${tiket.ruas} && int4range(${p.urutanNaik}, ${p.urutanTurun})`,
+        inArray(pesanan.status, ["menunggu_bayar", "terbit"]),
+        or(akun ? eq(pesanan.penggunaId, akun.id) : undefined, kode.length > 0 ? inArray(pesanan.kodeBooking, kode) : undefined),
+      ),
+    )
+    .orderBy(desc(pesanan.dibuatPada));
+  const milik = calon.find((c) => (akun !== null && c.penggunaId === akun.id) || pemesan.akses.some((a) => a.kode === c.kode && a.versi === c.versi));
+  return milik?.kode ?? null;
 }
 
 // ---------------------------------------------------------------------------

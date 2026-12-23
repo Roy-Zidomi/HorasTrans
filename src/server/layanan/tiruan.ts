@@ -20,13 +20,13 @@ import { urai, z } from "../validasi";
 
 const POLA_REFERENSI = /^[A-Z0-9]{6,10}-\d{1,3}$/;
 
-export type TransaksiSimulasi = TransaksiTiruan & { kodePesanan: string | null };
+export type TransaksiSimulasi = TransaksiTiruan & { kodePesanan: string | null; lewatWaktu: boolean };
 
 /** Transaksi di buku besar gateway tiruan. Null bila gateway tiruan tidak aktif atau referensinya tidak dikenal. */
 export async function transaksiSimulasi(referensi: unknown): Promise<TransaksiSimulasi | null> {
   if (!pembayaranTiruanAktif() || typeof referensi !== "string" || !POLA_REFERENSI.test(referensi)) return null;
   const t = await transaksiTiruan(referensi);
-  return t ? { ...t, kodePesanan: normalKode(referensi.slice(0, referensi.lastIndexOf("-"))) } : null;
+  return t ? { ...t, kodePesanan: normalKode(referensi.slice(0, referensi.lastIndexOf("-"))), lewatWaktu: t.kedaluwarsaPada.getTime() <= Date.now() } : null;
 }
 
 const skemaTindakan = z.object({
