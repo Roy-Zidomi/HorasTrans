@@ -5,7 +5,14 @@
  * ADAPTER_PEMBAYARAN = tiruan | midtrans. Di luar produksi bawaannya `tiruan`; di produksi
  * harus diisi dengan sengaja, supaya gateway tiruan tidak terpakai tanpa disadari.
  * ADAPTER_EMAIL, ADAPTER_WHATSAPP, ADAPTER_SMS = tiruan (belum ada adapter lain).
+ *
+ * Midtrans (hanya sandbox) dikonfigurasi dengan:
+ * - MIDTRANS_SERVER_KEY: server key sandbox;
+ * - MIDTRANS_SIGNATURE_KEY: Signature Secret Key untuk memeriksa notifikasi. Boleh beberapa, dipisah
+ *   koma, selama pergantian kunci. Kosong berarti server key yang dipakai (hanya benar di akun lama);
+ * - MIDTRANS_URL_NOTIFIKASI: opsional, menimpa alamat webhook di dasbor Midtrans.
  */
+import { buatGerbangMidtrans } from "./midtrans";
 import type { GerbangPembayaran } from "./pembayaran";
 import type { PengirimEmail, PengirimSms, PengirimWhatsApp } from "./pesan";
 import { gerbangTiruan } from "./tiruan-pembayaran";
@@ -39,13 +46,36 @@ function namaPembayaran(): string {
   return "tiruan";
 }
 
-const gerbangTersimpan = new Map<string, GerbangPembayaran>();
+/** Gateway yang dibangun dari environment, disimpan bersama nilai konfigurasinya supaya perubahan env langsung berlaku. */
+const gerbangTersimpan = new Map<string, { sidik: string; gerbang: GerbangPembayaran }>();
+
+/**
+ * Midtrans dibangun saat pertama dipakai. Null bila server key belum diisi: webhook Midtrans lalu
+ * dijawab 404, dan memilih ADAPTER_PEMBAYARAN=midtrans tanpa kunci gagal dengan pesan yang jelas.
+ * Kunci yang bentuknya salah melempar galat dari adapter (tanpa memuat kuncinya).
+ */
+function gerbangMidtrans(): GerbangPembayaran | null {
+  const serverKey = process.env.MIDTRANS_SERVER_KEY?.trim();
+  if (!serverKey) return null;
+  const kunciTandaTangan = (process.env.MIDTRANS_SIGNATURE_KEY ?? "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
+  const urlNotifikasi = process.env.MIDTRANS_URL_NOTIFIKASI?.trim() || null;
+  const sidik = JSON.stringify([serverKey, kunciTandaTangan, urlNotifikasi]);
+  const tersimpan = gerbangTersimpan.get("midtrans");
+  if (tersimpan?.sidik === sidik) return tersimpan.gerbang;
+  const gerbang = buatGerbangMidtrans({ serverKey, kunciTandaTangan, urlNotifikasi });
+  gerbangTersimpan.set("midtrans", { sidik, gerbang });
+  return gerbang;
+}
 
 /** Gateway menurut namanya. Null bila nama tidak dikenal atau belum dikonfigurasi. */
 export function gerbangBernama(nama: string): GerbangPembayaran | null {
   if (pengganti.pembayaran && pengganti.pembayaran.nama === nama) return pengganti.pembayaran;
   if (nama === "tiruan") return gerbangTiruan;
-  return gerbangTersimpan.get(nama) ?? null;
+  if (nama === "midtrans") return gerbangMidtrans();
+  return null;
 }
 
 /** Gateway yang dipakai untuk pembayaran baru. */
@@ -53,7 +83,9 @@ export function gerbangPembayaran(): GerbangPembayaran {
   if (pengganti.pembayaran) return pengganti.pembayaran;
   const nama = namaPembayaran();
   const gerbang = gerbangBernama(nama);
-  if (!gerbang) throw new Error(`ADAPTER_PEMBAYARAN="${nama}" tidak dikenal atau belum dikonfigurasi.`);
+  if (!gerbang) {
+    throw new Error(nama === "midtrans" ? "ADAPTER_PEMBAYARAN=midtrans, tetapi MIDTRANS_SERVER_KEY belum diisi." : `ADAPTER_PEMBAYARAN="${nama}" tidak dikenal. Pilihan: tiruan, midtrans.`);
+  }
   return gerbang;
 }
 
