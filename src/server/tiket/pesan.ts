@@ -107,9 +107,11 @@ export function isiKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar):
       kalimat: [
         `Bus untuk perjalanan ${ruas} diganti dari ${teksDari(data, "busLama")} menjadi ${teksDari(data, "busBaru")}.`,
         ...(teksDari(data, "alasan") ? [`Alasan: ${teksDari(data, "alasan")}.`] : []),
-        tanpaKursi
-          ? `Kursi ${tanpaKursi} tidak ada di bus pengganti. Kami akan menetapkan kursi pengganti atau mengembalikan dana tiket itu 100%, lalu mengabari Anda.`
-          : "Nomor kursi, jam berangkat, dan titik naik Anda tidak berubah.",
+        !tanpaKursi
+          ? "Nomor kursi, jam berangkat, dan titik naik Anda tidak berubah."
+          : data.belumBayar
+            ? `Kursi ${tanpaKursi} tidak ada di bus pengganti. Pesanan ini belum dibayar, jadi kami batalkan dan tidak ada dana yang ditagih. Silakan pesan lagi dengan kursi lain.`
+            : `Kursi ${tanpaKursi} tidak ada di bus pengganti. Kami akan menetapkan kursi pengganti atau mengembalikan dana tiket itu 100%, lalu mengabari Anda.`,
       ],
     };
   }
@@ -139,7 +141,9 @@ export function isiKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar):
       judul: "Dana tiket dikembalikan",
       kalimat: [
         `Kursi ${teksDari(data, "kursi")} pada perjalanan ${ruas} tidak tersedia di bus pengganti, jadi dana tiket itu sebesar ${uangDari(data, "nilai")} dikembalikan penuh.`,
-        "Tim kami akan menghubungi Anda untuk pengirimannya. Tiket lain pada pesanan ini tetap berlaku.",
+        typeof data.sisa === "number" && data.sisa > 0
+          ? "Tim kami akan menghubungi Anda untuk pengirimannya. Tiket lain pada pesanan ini tetap berlaku."
+          : "Tim kami akan menghubungi Anda untuk pengirimannya.",
       ],
     };
   }
