@@ -1,0 +1,153 @@
+# Horas Trans untuk satu server (percontohan). Lihat docs/RILIS.md sebelum memakainya.
+#
+#   docker compose -f deploy/docker-compose.produksi.yml --env-file deploy/.env.produksi up -d
+#
+# Isi: PostgreSQL dengan arsip WAL, cadangan dasar harian, migrasi, web, worker, dan Caddy (HTTPS).
+# Basis data tidak dibuka ke luar server. Rahasia hanya dibaca dari deploy/.env.produksi.
+# Nama proyek sengaja berbeda dari proyek pengembangan ("horastrans"), supaya berkas ini tidak
+# pernah memakai volume basis data pengembangan bila dicoba di mesin pengembang.
+name: horastrans-produksi
+
+x-aplikasi: &aplikasi
+  image: horastrans:${VERSI_APLIKASI:-lokal}
+  build:
+    context: ..
+    dockerfile: Dockerfile
+    args:
+      NEXT_PUBLIC_NAMA_PO: ${NEXT_PUBLIC_NAMA_PO:-Horas Trans}
+  restart: unless-stopped
+  env_file:
+    # BERKAS_ENV hanya diganti latihan pemulihan, yang tidak menyalakan web atau worker.
+    - path: ${BERKAS_ENV:-.env.produksi}
+      required: true
+  environment:
+    NODE_ENV: production
+    TZ: UTC
+    DATABASE_URL: postgres://horastrans:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di deploy/.env.produksi}@db:5432/horastrans
+
+services:
+  # Folder arsip harus milik pengguna postgres sebelum PostgreSQL mulai mengarsipkan.
+  siapkan-arsip:
+    image: postgres:18-alpine
+    user: root
+    restart: "no"
+    command: ["sh", "-c", "mkdir -p /arsip/wal /arsip/dasar && chown postgres:postgres /arsip /arsip/wal /arsip/dasar"]
+    volumes:
+      - arsip:/arsip
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    depends_on:
+      siapkan-arsip:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: horastrans
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di deploy/.env.produksi}
+      POSTGRES_DB: horastrans
+      TZ: UTC
+      PGTZ: UTC
+    # Arsip WAL: segmen dikirim ke /arsip paling lambat tiap 5 menit selama ada transaksi.
+    # Inilah yang menjaga kehilangan data di bawah 15 menit (docs/CADANGAN.md).
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300
+      - -c
+      - archive_command=sh /skrip/arsipkan-wal.sh %p %f
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - arsip:/arsip
+      - ./cadangan:/skrip:ro
+      # Soket lokal dibagi hanya dengan layanan cadangan, supaya pg_basebackup tidak butuh pintu jaringan.
+      - soket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U horastrans -d horastrans"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Cadangan dasar harian ke /arsip/dasar. Hasilnya tercatat dan tampil di /admin/pemantauan.
+  cadangan:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    user: postgres
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: /var/run/postgresql
+      PGUSER: horastrans
+      PGDATABASE: horastrans
+      SIMPAN_CADANGAN: ${SIMPAN_CADANGAN:-7}
+      JEDA_CADANGAN_DETIK: ${JEDA_CADANGAN_DETIK:-86400}
+    # Pada pemasangan pertama, tunggu skema terpasang (paling lama 5 menit) supaya hasil cadangan
+    # pertama tercatat di pemantauan. Cadangan yang gagal dicoba lagi 15 menit kemudian, bukan
+    # menunggu putaran harian berikutnya.
+    command: ["sh", "-c", "i=0; until psql -qAt -c 'SELECT 1 FROM detak_worker LIMIT 0' >/dev/null 2>&1 || [ $$i -ge 60 ]; do i=$$((i+1)); sleep 5; done; while true; do if sh /skrip/cadangkan.sh; then sleep \"$$JEDA_CADANGAN_DETIK\"; else echo 'cadangan: GAGAL, dicoba lagi 15 menit lagi' >&2; sleep 900; fi; done"]
+    volumes:
+      - arsip:/arsip
+      - ./cadangan:/skrip:ro
+      - soket:/var/run/postgresql
+
+  # Migrasi dijalankan sekali tiap rilis, sebelum web dan worker menyala.
+  migrasi:
+    <<: *aplikasi
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["npx", "tsx", "src/db/skrip/migrasi.ts"]
+
+  web:
+    <<: *aplikasi
+    depends_on:
+      migrasi:
+        condition: service_completed_successfully
+    command: ["npx", "next", "start", "-H", "0.0.0.0", "-p", "3000"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/sehat >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # Melepas kunci kursi, cek ulang pembayaran, mengirim tiket dan pengingat, meneruskan peringatan.
+  worker:
+    <<: *aplikasi
+    depends_on:
+      migrasi:
+        condition: service_completed_successfully
+    command: ["npx", "tsx", "src/worker/index.ts"]
+
+  # HTTPS dengan sertifikat otomatis. Satu-satunya layanan yang terbuka ke internet.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?isi DOMAIN di deploy/.env.produksi}
+      EMAIL_SERTIFIKAT: ${EMAIL_SERTIFIKAT:?isi EMAIL_SERTIFIKAT di deploy/.env.produksi}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  # Arsip WAL dan cadangan dasar. Di produksi taruh di disk yang berbeda dari pgdata dan
+  # salin ke luar server (docs/CADANGAN.md); tanpa itu, server yang hilang membawa cadangannya.
+  arsip:
+  soket:
+  caddy_data:
+  caddy_config:

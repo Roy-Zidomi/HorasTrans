@@ -24,7 +24,8 @@
     "test:integrasi": "vitest run --project integrasi",
     "test:e2e": "playwright test",
     "uji:beban": "tsx scripts/uji-beban.ts",
-    "simulasi:hari": "node scripts/simulasi-hari.mjs"
+    "simulasi:hari": "node scripts/simulasi-hari.mjs",
+    "uji:pemulihan": "node scripts/uji-pemulihan.mjs"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",

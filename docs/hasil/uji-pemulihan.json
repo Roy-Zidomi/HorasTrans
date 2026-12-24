@@ -1,0 +1,105 @@
+{
+  "dijalankanPada": "2026-12-24T03:51:24.938Z",
+  "docker": "29.6.1",
+  "postgres": "18.7",
+  "menitMenulis": 8,
+  "penandaTertulis": 88,
+  "arsipWalTerakhirSebelumBencana": "2026-12-24T03:57:42Z",
+  "saatBencana": "2026-12-24T04:01:02.592Z",
+  "penandaKembali": 52,
+  "dataHilangDetik": 201,
+  "batasDataHilangDetik": 900,
+  "lamaCadanganDasarDetik": 1.7,
+  "lamaPemulihanDetik": 3.5,
+  "lamaPemulihanTitikWaktuDetik": 5.2,
+  "batasPemulihanDetik": 14400,
+  "titikWaktu": {
+    "id": 36,
+    "sasaran": "2026-12-24T03:56:11Z"
+  },
+  "pemeriksaan": [
+    {
+      "nama": "PostgreSQL latihan memakai pengaturan arsip produksi",
+      "lulus": true,
+      "rincian": "on 5min replica"
+    },
+    {
+      "nama": "migrasi dan seed terpasang",
+      "lulus": true,
+      "rincian": "4 kota"
+    },
+    {
+      "nama": "arsip sehat: worker tidak mencatat peringatan",
+      "lulus": true
+    },
+    {
+      "nama": "arsip gagal: worker mencatat peringatan tingkat tinggi",
+      "lulus": true,
+      "rincian": "1 tinggi"
+    },
+    {
+      "nama": "arsip melanjutkan sendiri setelah gangguan, tanpa segmen hilang",
+      "lulus": true
+    },
+    {
+      "nama": "cadangan dasar selesai dan tercatat untuk /admin/pemantauan",
+      "lulus": true,
+      "rincian": "1.7 dtk"
+    },
+    {
+      "nama": "periksa.sh menyatakan cadangan segar",
+      "lulus": true,
+      "rincian": "BAIK   cadangan dasar terbaru 20261224T035242Z; BAIK   ada segmen WAL yang diarsipkan dalam 15 menit terakhir"
+    },
+    {
+      "nama": "pemulihan selesai dan basis data terbuka untuk baca-tulis",
+      "lulus": true,
+      "rincian": "3.5 dtk (batas 4 jam untuk seluruh pemulihan layanan)"
+    },
+    {
+      "nama": "kehilangan data paling banyak 15 menit",
+      "lulus": true,
+      "rincian": "201 dtk: penanda 52 dari 88 kembali, 36 penanda terakhir hilang"
+    },
+    {
+      "nama": "penanda yang kembali berurutan tanpa lubang",
+      "lulus": true,
+      "rincian": "52 baris, nomor terakhir 52"
+    },
+    {
+      "nama": "isi semua tabel aplikasi sama dengan sebelum bencana",
+      "lulus": true,
+      "rincian": "35 tabel"
+    },
+    {
+      "nama": "batasan, indeks, pemicu, dan btree_gist utuh",
+      "lulus": true,
+      "rincian": "{\"batasanEksklusi\":2,\"batasan\":409,\"indeks\":110,\"indeksRusak\":0,\"btreeGist\":1,\"pemicu\":9}"
+    },
+    {
+      "nama": "batasan eksklusi kursi per ruas ada di basis data hasil pemulihan",
+      "lulus": true,
+      "rincian": "tiket_kursi_ruas_tidak_tumpang_tindih EXCLUDE USING gist (perjalanan_id WITH =, nomor_kursi WITH =, ruas WITH &&) WHERE ((status = ANY (ARRAY['terkunci'::status_tiket, 'terjual'::status_tiket])))"
+    },
+    {
+      "nama": "pg_amcheck: tabel dan indeks tidak rusak",
+      "lulus": true,
+      "rincian": "bersih"
+    },
+    {
+      "nama": "aplikasi berjalan di atas basis data hasil pemulihan (migrasi utuh, worker satu putaran)",
+      "lulus": true
+    },
+    {
+      "nama": "arsip WAL berlanjut di garis waktu baru setelah pemulihan",
+      "lulus": true,
+      "rincian": "garis waktu 2"
+    },
+    {
+      "nama": "pemulihan ke titik waktu berhenti tepat di titik yang diminta",
+      "lulus": true,
+      "rincian": "sasaran 2026-12-24T03:56:11Z, penanda terakhir nomor 36 (2026-12-24T03:56:09Z), 5.2 dtk"
+    }
+  ],
+  "lulus": true
+}

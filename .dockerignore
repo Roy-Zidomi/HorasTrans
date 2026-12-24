@@ -1,0 +1,13 @@
+.git
+.next
+node_modules
+.env
+.env.*
+!.env.example
+deploy/.env.produksi
+tests/e2e/.auth
+tests/e2e/.server.log
+test-results
+playwright-report
+docs
+*.log

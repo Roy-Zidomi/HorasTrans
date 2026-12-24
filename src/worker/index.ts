@@ -163,7 +163,8 @@ if (!process.env.DATABASE_URL) {
   process.exit(1);
 }
 
-await rapikanDetak(TUGAS.map((t) => t.nama));
+// "cadangan-dasar" ditulis deploy/cadangan/cadangkan.sh, bukan worker ini, supaya cadangan yang macet ikut tampil di /admin/pemantauan.
+await rapikanDetak([...TUGAS.map((t) => t.nama), "cadangan-dasar"]);
 
 if (process.argv.includes("--sekali")) {
   for (const tugas of TUGAS) await jalankan(tugas, true);

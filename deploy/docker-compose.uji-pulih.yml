@@ -1,0 +1,7 @@
+# Tambahan untuk latihan pemulihan di mesin lokal (scripts/uji-pemulihan.mjs): membuka port
+# basis data HANYA ke mesin ini, supaya migrasi dan seed bisa dijalankan dari luar kontainer.
+# Selalu dipakai bersama nama proyek tersendiri (-p horastrans-uji-pulih); bukan untuk produksi.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${PORT_UJI_PULIH:-54339}:5432"

@@ -1,0 +1,15 @@
+# Caddy mengurus sertifikat HTTPS sendiri (Let's Encrypt) untuk {$DOMAIN}.
+{
+	email {$EMAIL_SERTIFIKAT}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	# Alamat pengunjung diteruskan ke aplikasi untuk pembatasan percobaan (Aturan 9).
+	reverse_proxy web:3000
+	log {
+		output stdout
+		format json
+	}
+}
