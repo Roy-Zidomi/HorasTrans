@@ -334,6 +334,18 @@ async function Isi({ params }: PageProps<"/pesanan/[kode]">) {
               </p>
             </Catatan>
           )}
+          {r.statusPerjalanan !== "dibatalkan" && r.tiket.some((t) => t.status === "terjual" && !t.kursiAda) && (
+            <Catatan jenis="waspada" judul="Bus diganti dan kursi Anda belum ditetapkan">
+              Kursi{" "}
+              <span className="font-mono font-medium">
+                {r.tiket
+                  .filter((t) => t.status === "terjual" && !t.kursiAda)
+                  .map((t) => t.nomorKursi)
+                  .join(", ")}
+              </span>{" "}
+              tidak ada di bus pengganti. Tiket Anda tetap berlaku. {NAMA_PO} akan menetapkan kursi pengganti atau mengembalikan dananya 100%, dan mengabari Anda lewat email dan WhatsApp.
+            </Catatan>
+          )}
           <Tiket r={r} />
           <a href={`/pesanan/${r.kode}/unduh`} className={kelasTombol("utama", "sedang", "sm:self-start")}>
             <Download size={16} strokeWidth={1.75} aria-hidden />
