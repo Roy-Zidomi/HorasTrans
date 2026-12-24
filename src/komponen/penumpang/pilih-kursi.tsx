@@ -209,32 +209,42 @@ export function PilihKursi({
         <PilihTitik judul={`Titik turun di ${kotaTurun}`} nama="titik-turun" titik={titikTurun} nilai={tt} onUbah={setTt} />
       </div>
 
-      {/* Ringkasan pilihan menempel di bawah layar, supaya total dan tombol lanjut selalu terlihat. */}
-      <div className="sticky bottom-0 -mx-4 flex items-center justify-between gap-4 border-t border-garis bg-permukaan px-4 py-3 md:mx-0 md:rounded-kartu md:border md:px-5 md:shadow-apung">
-        <div className="flex min-w-0 flex-col" aria-live="polite">
-          {aktif.length > 0 ? (
-            <>
-              <span className="truncate text-sm text-tinta-kedua">
-                Kursi <span className="font-mono text-tinta">{aktif.join(", ")}</span>
+      {/*
+        Ringkasan pilihan menempel di bawah layar, supaya total dan tombol lanjut selalu terlihat.
+        Bilah ini menutupi denah saat halaman digulir. Tombol Lanjut dijaga berjarak 24 px dari
+        tepi atas bilah (jalur pudar 12 px ikut menutup) dan 24 px dari tepi bawah layar, supaya
+        kursi yang menyembul di atas bilah atau terpotong tepi bawah layar tetap punya bidang
+        ketuk 24 px yang tidak tertindih tombol itu (WCAG 2.5.8), di posisi gulir mana pun.
+        Jarak bawah itu sekaligus menjauhkan tombol dari bilah gestur ponsel.
+      */}
+      <div className="sticky bottom-0 -mx-4 md:mx-0">
+        <div aria-hidden="true" className="h-3 bg-linear-to-t from-latar to-transparent md:bg-none" />
+        <div className="flex items-center justify-between gap-4 border-t border-garis bg-permukaan px-4 pt-3 pb-6 md:rounded-kartu md:border md:px-5 md:pb-3 md:shadow-apung">
+          <div className="flex min-w-0 flex-col" aria-live="polite">
+            {aktif.length > 0 ? (
+              <>
+                <span className="truncate text-sm text-tinta-kedua">
+                  Kursi <span className="font-mono text-tinta">{aktif.join(", ")}</span>
+                </span>
+                <span className="font-mono text-lg font-medium text-tinta">{formatRupiah(harga * aktif.length)}</span>
+              </>
+            ) : (
+              <span className="text-sm text-tinta-kedua">
+                <span className="font-mono text-tinta">{formatRupiah(harga)}</span> per kursi
               </span>
-              <span className="font-mono text-lg font-medium text-tinta">{formatRupiah(harga * aktif.length)}</span>
-            </>
+            )}
+          </div>
+          {siap ? (
+            <TautanTombol href={alamatData(perjalananId, { naik, turun, kursi: aktif, tn: tn!, tt: tt! })}>Lanjut</TautanTombol>
           ) : (
-            <span className="text-sm text-tinta-kedua">
-              <span className="font-mono text-tinta">{formatRupiah(harga)}</span> per kursi
+            <span className="flex items-center gap-3">
+              <span className="text-right text-sm text-tinta-kedua max-sm:max-w-32">{kurang}</span>
+              <span aria-disabled="true" className={gabung(kelasTombol(), "max-sm:hidden")}>
+                Lanjut
+              </span>
             </span>
           )}
         </div>
-        {siap ? (
-          <TautanTombol href={alamatData(perjalananId, { naik, turun, kursi: aktif, tn: tn!, tt: tt! })}>Lanjut</TautanTombol>
-        ) : (
-          <span className="flex items-center gap-3">
-            <span className="text-right text-sm text-tinta-kedua max-sm:max-w-32">{kurang}</span>
-            <span aria-disabled="true" className={gabung(kelasTombol(), "max-sm:hidden")}>
-              Lanjut
-            </span>
-          </span>
-        )}
       </div>
     </div>
   );
