@@ -12,8 +12,22 @@
 	reverse_proxy web:3000 {
 		header_up X-Forwarded-For {remote_host}
 	}
+	# Log akses tanpa data pribadi (PRD "Privasi"):
+	# - tautan e-tiket /t/<token> adalah kunci masuk ke pesanan, jadi tokennya dibuang;
+	# - teks kueri dibuang seluruhnya (pencarian admin ?q= berisi nama, email, atau nomor telepon);
+	# - Referer memuat alamat lengkap halaman sebelumnya, jadi tidak dicatat;
+	# - alamat pengunjung dipotong ke jaringannya (/24 untuk IPv4, /48 untuk IPv6).
+	# Cookie dan Authorization sudah disamarkan Caddy sendiri. Batas ukuran dan jumlah berkas
+	# log diatur di docker-compose.produksi.yml (x-log).
 	log {
 		output stdout
-		format json
+		format filter {
+			request>uri regexp "^(?:(/t)/[^/?]+([^?]*)|([^?]*))(?:\?.*)?$" "${1}${2}${3}"
+			request>headers>Referer delete
+			request>headers>X-Forwarded-For delete
+			request>remote_ip ip_mask 24 48
+			request>client_ip ip_mask 24 48
+			wrap json
+		}
 	}
 }

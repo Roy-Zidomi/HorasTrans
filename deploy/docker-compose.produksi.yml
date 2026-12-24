@@ -8,8 +8,17 @@
 # pernah memakai volume basis data pengembangan bila dicoba di mesin pengembang.
 name: horastrans-produksi
 
+# Log tiap kontainer dibatasi 5 berkas x 20 MB, lalu yang paling lama dibuang. Tanpa batas ini
+# log Docker tumbuh terus sampai disk penuh, dan log akses tersimpan tanpa akhir.
+x-log: &log
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 x-aplikasi: &aplikasi
   image: horastrans:${VERSI_APLIKASI:-lokal}
+  logging: *log
   build:
     context: ..
     dockerfile: Dockerfile
@@ -31,6 +40,7 @@ services:
     image: postgres:18-alpine
     user: root
     restart: "no"
+    logging: *log
     command: ["sh", "-c", "mkdir -p /arsip/wal /arsip/dasar && chown postgres:postgres /arsip /arsip/wal /arsip/dasar"]
     volumes:
       - arsip:/arsip
@@ -38,6 +48,7 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    logging: *log
     depends_on:
       siapkan-arsip:
         condition: service_completed_successfully
@@ -75,6 +86,7 @@ services:
   cadangan:
     image: postgres:18-alpine
     restart: unless-stopped
+    logging: *log
     user: postgres
     depends_on:
       db:
@@ -128,6 +140,7 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *log
     depends_on:
       web:
         condition: service_healthy

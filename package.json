@@ -25,7 +25,8 @@
     "test:e2e": "playwright test",
     "uji:beban": "tsx scripts/uji-beban.ts",
     "simulasi:hari": "node scripts/simulasi-hari.mjs",
-    "uji:pemulihan": "node scripts/uji-pemulihan.mjs"
+    "uji:pemulihan": "node scripts/uji-pemulihan.mjs",
+    "uji:log-caddy": "node scripts/uji-log-caddy.mjs"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
