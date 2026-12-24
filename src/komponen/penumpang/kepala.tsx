@@ -68,6 +68,12 @@ export function Kaki() {
           <Link href="/cek-pesanan" className="underline-offset-4 hover:text-tinta hover:underline">
             Cek pesanan
           </Link>
+          <Link href="/syarat-layanan" className="underline-offset-4 hover:text-tinta hover:underline">
+            Syarat layanan
+          </Link>
+          <Link href="/kebijakan-privasi" className="underline-offset-4 hover:text-tinta hover:underline">
+            Kebijakan privasi
+          </Link>
           <Link href="/staf/masuk" className="underline-offset-4 hover:text-tinta hover:underline">
             Masuk staf
           </Link>

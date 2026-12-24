@@ -1,7 +1,39 @@
 /** Data yang boleh dilihat siapa pun tanpa login: jalur dan jam keberangkatan. */
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/klien";
-import { jadwal, kota, rute, ruteKota } from "@/db/skema";
+import { aturanLayanan, jadwal, kota, rute, ruteKota } from "@/db/skema";
+
+/** Aturan layanan yang perlu diketahui penumpang sebelum memesan; angkanya diatur admin. */
+export type AturanPublik = {
+  menitKunciKursi: number;
+  menitTutupPenjualanWeb: number;
+  maksPesananBelumBayar: number;
+  jamRefundAtas: number;
+  jamRefundBawah: number;
+  persenRefundAtas: number;
+  persenRefundTengah: number;
+  persenRefundBawah: number;
+  persenRefundDibatalkanPo: number;
+};
+
+/** Angka yang sedang berlaku, untuk halaman syarat layanan. Tidak memuat siapa atau kapan mengubahnya. */
+export async function aturanPublik(): Promise<AturanPublik | null> {
+  const [a] = await db
+    .select({
+      menitKunciKursi: aturanLayanan.menitKunciKursi,
+      menitTutupPenjualanWeb: aturanLayanan.menitTutupPenjualanWeb,
+      maksPesananBelumBayar: aturanLayanan.maksPesananBelumBayar,
+      jamRefundAtas: aturanLayanan.jamRefundAtas,
+      jamRefundBawah: aturanLayanan.jamRefundBawah,
+      persenRefundAtas: aturanLayanan.persenRefundAtas,
+      persenRefundTengah: aturanLayanan.persenRefundTengah,
+      persenRefundBawah: aturanLayanan.persenRefundBawah,
+      persenRefundDibatalkanPo: aturanLayanan.persenRefundDibatalkanPo,
+    })
+    .from(aturanLayanan)
+    .where(eq(aturanLayanan.id, 1));
+  return a ?? null;
+}
 
 export type JalurPublik = { nama: string; kota: string[]; jamBerangkat: string[] };
 
