@@ -10,7 +10,7 @@ import { kelasTombol, TautanTombol } from "@/komponen/ui/tombol";
 import { idDari } from "@/lib/daftar";
 import { GalatAkses, GalatTidakDitemukan } from "@/lib/galat";
 import { tulisTelepon } from "@/lib/pesanan";
-import { formatJam, formatTanggalPanjang } from "@/lib/waktu";
+import { formatJam, formatTanggalJam, formatTanggalPanjang } from "@/lib/waktu";
 import { ambilManifes, type KotaManifes, type Manifes, type PenumpangManifes } from "@/server/layanan/manifes";
 import { wajibHalaman } from "@/server/sesi";
 
@@ -81,7 +81,7 @@ function Kota({ k, m, akhir }: { k: KotaManifes; m: Manifes; akhir: boolean }) {
       {!akhir && <span aria-hidden className="absolute top-4 bottom-0 left-1.25 w-0.5 bg-aksen/30" />}
       <span aria-hidden className={`relative z-10 mt-1.5 block size-3 shrink-0 rounded-full border-2 border-aksen ${k.urutan === 0 || akhir ? "bg-aksen" : "bg-latar"}`} />
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between sm:gap-x-4">
           <h2 id={`kota-${k.urutan}`} className="text-base font-medium text-tinta">
             {k.nama}
             {jam && <span className="ml-2 font-mono text-sm font-normal text-tinta-kedua">{formatJam(jam)}</span>}
@@ -181,7 +181,7 @@ async function Isi({ params }: PageProps<"/kru/perjalanan/[id]">) {
       )}
       {m.bolehPindai && !m.pindaiDibuka && p.status === "terjadwal" && (
         <Catatan jenis="info" className="print:hidden">
-          Pemindaian dan tanda naik dibuka mulai 6 jam sebelum berangkat sampai 12 jam setelah tiba.
+          Pemindaian dan tanda naik dibuka {formatTanggalJam(m.pindaiMulai)} sampai {formatTanggalJam(m.pindaiSampai)}, yaitu 6 jam sebelum berangkat sampai 12 jam setelah tiba.
         </Catatan>
       )}
       {m.hitung.tanpaKursi > 0 && (

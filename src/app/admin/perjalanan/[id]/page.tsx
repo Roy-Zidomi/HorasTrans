@@ -20,7 +20,7 @@ function Angka({ label, nilai, uji }: { label: string; nilai: string | number; u
   return (
     <div className="flex flex-col gap-0.5">
       <dt className="text-sm text-tinta-kedua">{label}</dt>
-      <dd data-uji={uji} className="font-mono text-angka font-medium text-tinta">
+      <dd data-uji={uji} className="font-mono text-xl font-medium text-tinta sm:text-angka">
         {nilai}
       </dd>
     </div>
@@ -78,7 +78,7 @@ async function Isi({ params }: PageProps<"/admin/perjalanan/[id]">) {
             lewatHari: lewatHari(p.berangkatPada, (k.berangkatPada ?? k.tibaPada)!),
           }))}
         />
-        <dl className="grid grid-cols-2 gap-x-8 gap-y-4 border-t border-garis pt-5 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-t border-garis pt-5 sm:grid-cols-4 sm:gap-x-8">
           <Angka label="Tiket terjual" nilai={`${o.hitung.terjual}/${p.jumlahKursi}`} uji="hitung-terjual" />
           <Angka label="Sudah naik" nilai={o.hitung.sudahNaik} />
           <Angka label="Menunggu bayar" nilai={o.hitung.terkunci} />

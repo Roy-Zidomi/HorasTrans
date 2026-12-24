@@ -55,14 +55,20 @@ function Lembar({ r, t }: { r: RincianPesanan; t: RincianPesanan["tiket"][number
         <div className="flex flex-col">
           <dt className="text-tinta-kedua">Tiba</dt>
           <dd className="font-mono text-tinta">
-            {formatJam(r.tibaPada)} WIB{r.lewatHari > 0 ? ` +${r.lewatHari} hari` : ""}
+            <span className="whitespace-nowrap">{formatJam(r.tibaPada)} WIB</span>
+            {r.lewatHari > 0 && (
+              <>
+                {" "}
+                <span className="whitespace-nowrap">+{r.lewatHari} hari</span>
+              </>
+            )}
           </dd>
           <dd className="text-tinta-kedua">{r.titikTurun.nama}</dd>
         </div>
         <div className="flex flex-col">
           <dt className="text-tinta-kedua">Bus</dt>
           <dd className="text-tinta">
-            <span className="font-mono">{r.nomorPolisi}</span> · {r.kelas}
+            <span className="whitespace-nowrap font-mono">{r.nomorPolisi}</span> · <span className="whitespace-nowrap">{r.kelas}</span>
           </dd>
         </div>
         <div className="flex flex-col">

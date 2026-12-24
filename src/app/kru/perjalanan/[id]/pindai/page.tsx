@@ -6,7 +6,7 @@ import { Catatan } from "@/komponen/ui/status";
 import { KepalaHalaman, Memuat } from "@/komponen/ui/tata";
 import { idDari } from "@/lib/daftar";
 import { GalatAkses, GalatTidakDitemukan } from "@/lib/galat";
-import { formatJam, formatTanggalPanjang } from "@/lib/waktu";
+import { formatJam, formatTanggalJam, formatTanggalPanjang } from "@/lib/waktu";
 import { ambilManifes, type Manifes } from "@/server/layanan/manifes";
 import { wajibHalaman } from "@/server/sesi";
 
@@ -42,7 +42,7 @@ async function Isi({ params }: PageProps<"/kru/perjalanan/[id]/pindai">) {
         </Catatan>
       ) : !m.pindaiDibuka ? (
         <Catatan jenis="info" judul="Pemindaian belum dibuka atau sudah ditutup">
-          Pemindaian dibuka mulai 6 jam sebelum berangkat sampai 12 jam setelah tiba.
+          Pemindaian perjalanan ini dibuka {formatTanggalJam(m.pindaiMulai)} sampai {formatTanggalJam(m.pindaiSampai)}, yaitu 6 jam sebelum berangkat sampai 12 jam setelah tiba.
         </Catatan>
       ) : (
         <Pemindai perjalananId={p.id} awal={{ sudahNaik: m.hitung.naik, total: m.hitung.total }} />

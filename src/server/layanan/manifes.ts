@@ -140,6 +140,9 @@ export type Manifes = {
   bolehPindai: boolean;
   /** Pemindaian sedang dibuka menurut jam (lihat jendela di atas). */
   pindaiDibuka: boolean;
+  /** Jendela pemindaian perjalanan ini, untuk ditampilkan saat belum dibuka atau sudah ditutup. */
+  pindaiMulai: Date;
+  pindaiSampai: Date;
 };
 
 const naik = alias(perjalananKota, "naik");
@@ -240,6 +243,8 @@ async function muatManifes(aktor: Aktor, perjalananId: number, sekarang: Date): 
     kru,
     bolehPindai,
     pindaiDibuka: p.status === "terjadwal" && dalamJendela(p, sekarang),
+    pindaiMulai: tambahMenit(p.berangkatPada, -MENIT_BUKA_SEBELUM),
+    pindaiSampai: tambahMenit(p.tibaPada, MENIT_TUTUP_SESUDAH),
   };
 }
 
