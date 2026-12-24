@@ -337,6 +337,16 @@ async function Isi({ params }: PageProps<"/pesanan/[kode]">) {
               </p>
             </Catatan>
           )}
+          {r.statusPerjalanan !== "dibatalkan" && r.jadwalDiubahPada && r.bisaDibatalkan && (
+            <Catatan jenis="waspada" judul={`Jam berangkat diubah ${NAMA_PO}`}>
+              <p>Jam di halaman ini sudah yang terbaru, dan tiket Anda tetap berlaku. Bila jam baru tidak cocok, Anda boleh membatalkan dengan refund 100%, termasuk biaya layanan, sebelum bus berangkat.</p>
+              <p className="mt-3">
+                <TautanTombol varian="kedua" ukuran="kecil" href={batalkan}>
+                  Lihat nilai refund
+                </TautanTombol>
+              </p>
+            </Catatan>
+          )}
           {r.statusPerjalanan !== "dibatalkan" && r.tiket.some((t) => t.status === "terjual" && !t.kursiAda) && (
             <Catatan jenis="waspada" judul="Bus diganti dan kursi Anda belum ditetapkan">
               Kursi{" "}

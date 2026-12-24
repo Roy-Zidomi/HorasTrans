@@ -1,7 +1,7 @@
 "use server";
 
 import { jalankanAksi } from "@/server/aksi";
-import { aturKru, batalkanPerjalanan, gantiBus, pindahKursi, refundTiketPo } from "@/server/layanan/operasi";
+import { aturKru, batalkanPerjalanan, gantiBus, pindahKursi, refundTiketPo, ubahJamPerjalanan } from "@/server/layanan/operasi";
 
 /** O-04: menetapkan kru satu perjalanan. */
 export async function aksiAturKru(masukan: unknown) {
@@ -21,6 +21,11 @@ export async function aksiPindahKursi(masukan: unknown) {
 /** O-05: refund satu tiket yang kursinya tidak ada di bus pengganti. */
 export async function aksiRefundTiketPo(masukan: unknown) {
   return jalankanAksi((aktor) => refundTiketPo(aktor, masukan));
+}
+
+/** PRD "Panel admin", baris Jadwal: mengubah jam berangkat perjalanan yang sudah punya tiket. */
+export async function aksiUbahJam(masukan: unknown) {
+  return jalankanAksi((aktor) => ubahJamPerjalanan(aktor, masukan));
 }
 
 /** O-05: membatalkan satu perjalanan. */

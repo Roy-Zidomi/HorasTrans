@@ -74,7 +74,7 @@ const PEMBELI = {
 } as const;
 
 /** Menjual satu kursi di layar loket dan mengembalikan kode bookingnya. */
-async function jualDiLoket(page: Page, p: { perjalananId: number; naik: number; turun: number; pembeli: (typeof PEMBELI)[keyof typeof PEMBELI]; uang: number }): Promise<string> {
+async function jualDiLoket(page: Page, p: { perjalananId: number; naik: number; turun: number; pembeli: { nama: string; telepon: string; kursi: string; penumpang: string }; uang: number }): Promise<string> {
   await page.goto(`/loket/jual/${p.perjalananId}?naik=${p.naik}&turun=${p.turun}`);
   await tungguHidup(page.getByRole("group", { name: "Denah kursi" }));
   await page.getByRole("button", { name: `Kursi ${p.pembeli.kursi}, kosong` }).click();
@@ -773,6 +773,136 @@ test.describe("O-07 keuangan", () => {
     for (const peran of ["loket", "admin"] as const) {
       const lain = await sebagai(browser, peran);
       for (const jalur of ["/keuangan", "/keuangan/refund", "/keuangan/transaksi"]) {
+        await lain.page.goto(jalur);
+        await expect(lain.page, `${peran} ${jalur}`).toHaveURL(/\/staf\/tanpa-akses$/);
+      }
+      await lain.konteks.close();
+    }
+  });
+});
+
+test.describe("Panel admin › Pesanan", () => {
+  /** Dua keberangkatan pagi dari Kualanamu pada hari yang berbeda, jauh dari perjalanan tes lain. */
+  const TANGGAL_ASAL = tambahHari(hariIniWib(), 5);
+  const TANGGAL_TUJUAN = tambahHari(hariIniWib(), 6);
+  let idTujuan = 0;
+  let jamDigeser = false;
+
+  test.afterAll(async () => {
+    // Jam perjalanan seed dikembalikan untuk tes panel yang berjalan sesudah ini.
+    if (jamDigeser) {
+      await kueri("UPDATE perjalanan_kota SET tiba_pada = tiba_pada - interval '30 minutes', berangkat_pada = berangkat_pada - interval '30 minutes' WHERE perjalanan_id = $1", [idTujuan]);
+      await kueri("UPDATE perjalanan SET berangkat_pada = berangkat_pada - interval '30 minutes', tiba_pada = tiba_pada - interval '30 minutes' WHERE id = $1", [idTujuan]);
+    }
+  });
+
+  test("Pesanan › Ubah dan batalkan: admin mencari pesanan, membetulkan nama dan kontak, memindahkan jadwal, mengubah jam, lalu membatalkan dengan alasan", async ({ browser }) => {
+    test.setTimeout(150_000);
+    const pagi = async (tanggal: string) =>
+      (await kueri<{ id: number }>("SELECT p.id FROM perjalanan p JOIN jadwal j ON j.id = p.jadwal_id WHERE j.nama = 'Pagi dari Kualanamu' AND p.tanggal = $1", [tanggal]))[0]!.id;
+    const idAsal = await pagi(TANGGAL_ASAL);
+    idTujuan = await pagi(TANGGAL_TUJUAN);
+
+    // Petugas loket menjual satu kursi Medan–Sidikalang dengan nama yang salah ketik.
+    const loket = await sebagai(browser, "loket");
+    const kodeUji = await jualDiLoket(loket.page, { perjalananId: idAsal, naik: 1, turun: 2, pembeli: { nama: "Tiurma Sihombing", telepon: "081234567821", kursi: "4C", penumpang: "Tiurma Sihombng" }, uang: 150_000 });
+    await loket.konteks.close();
+
+    const { konteks, page } = await sebagai(browser, "admin");
+
+    // Setiap daftar punya pencarian, filter, dan halaman.
+    await page.goto("/admin/pesanan");
+    await expect(page.getByRole("heading", { level: 1, name: "Pesanan" })).toBeVisible();
+    await expect(page.getByTestId("baris-pesanan").first()).toBeVisible();
+    await periksaTampilan(page, "admin: daftar pesanan");
+    await page.goto(`/admin/pesanan?q=sihombing&kanal=loket&status=terbit&tanggal=${TANGGAL_ASAL}`);
+    await expect(page.getByTestId("baris-pesanan")).toHaveCount(1);
+    await expect(page.getByTestId("baris-pesanan")).toContainText(kodeUji);
+    await page.goto("/admin/pesanan?q=tidak-ada-yang-begini");
+    await expect(page.getByText("Tidak ada pesanan yang cocok")).toBeVisible();
+
+    await page.goto(`/admin/pesanan?q=${kodeUji}`);
+    await page.getByRole("link", { name: new RegExp(`^${kodeUji}`) }).click();
+    await expect(page.getByRole("heading", { level: 1, name: `Pesanan ${kodeUji}` })).toBeVisible();
+    await periksaTampilan(page, "admin: rincian pesanan");
+
+    // Ubah nama penumpang: tanpa alasan ditolak di kolomnya.
+    const nama = isian(page, "Penumpang kursi 4C");
+    await tungguHidup(nama);
+    await nama.fill("Tiurma Sihombing");
+    await page.getByRole("button", { name: "Simpan nama" }).click();
+    await expect(isian(page, "Alasan ubah nama")).toHaveAttribute("aria-invalid", "true");
+    await isian(page, "Alasan ubah nama").fill("Salah ketik nama");
+    await page.getByRole("button", { name: "Simpan nama" }).click();
+    await tungguPemberitahuan(page, "1 nama penumpang disimpan.");
+    await expect(page.getByTestId("tiket-pesanan")).toContainText("Tiurma Sihombing");
+    await expect(page.getByTestId("riwayat-pesanan").first()).toContainText("membetulkan nama penumpang kursi 4C");
+
+    // Ubah kontak: e-tiket dikirim ke nomor baru.
+    await isian(page, "Nomor telepon").fill("0812 3456 7822");
+    await isian(page, "Alasan ubah kontak").fill("Nomor salah ketik di loket");
+    await page.getByRole("button", { name: "Simpan kontak" }).click();
+    await tungguPemberitahuan(page, "Kontak disimpan. E-tiket dikirim ke kontak yang baru.");
+    await expect.poll(() => hitung("SELECT count(*)::int AS n FROM pesan_tiruan WHERE tujuan = $1", ["+6281234567822"])).toBeGreaterThanOrEqual(1);
+
+    // Ubah jadwal: pindah ke pagi esok harinya, kursi yang sama dipilihkan lebih dulu.
+    await page.getByRole("link", { name: "Pindah jadwal" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Pindah jadwal" })).toBeVisible();
+    await expect(page.getByTestId("calon-pindah").first()).toContainText("Keberangkatan pesanan ini sekarang");
+    await isian(page, "Tanggal berangkat").fill(TANGGAL_TUJUAN);
+    await page.getByRole("button", { name: "Tampilkan" }).click();
+    await page.getByRole("link", { name: "Pilih keberangkatan 08.30" }).click();
+    const kursiBaru = isian(page, "Kursi baru untuk Tiurma Sihombing");
+    await tungguHidup(kursiBaru);
+    await expect(kursiBaru).toHaveValue("4C");
+    await kursiBaru.selectOption("5D");
+    await isian(page, "Alasan").fill("Penumpang minta berangkat besoknya");
+    await periksaTampilan(page, "admin: pindah jadwal");
+    await page.getByRole("button", { name: "Pindahkan pesanan" }).click();
+    await expect(page.getByRole("dialog")).toContainText("kursi 5D");
+    await page.getByRole("dialog").getByRole("button", { name: "Pindahkan", exact: true }).click();
+    await tungguPemberitahuan(page, /Pesanan dipindahkan ke/);
+    await expect(page.getByRole("heading", { level: 1, name: `Pesanan ${kodeUji}` })).toBeVisible();
+    expect(await kueri("SELECT t.perjalanan_id, t.nomor_kursi, t.status FROM tiket t JOIN pesanan p ON p.id = t.pesanan_id WHERE p.kode_booking = $1", [kodeUji])).toEqual([{ perjalanan_id: idTujuan, nomor_kursi: "5D", status: "terjual" }]);
+    await expect.poll(() => hitung("SELECT count(*)::int AS n FROM pesan_tiruan WHERE tujuan = $1 AND isi LIKE '%dipindahkan%'", ["+6281234567822"])).toBe(1);
+
+    // Jadwal › Ubah: jam berangkat perjalanan bertiket; admin melihat jumlah tiket yang terkena sebelum menyimpan.
+    await page.goto(`/admin/perjalanan/${idTujuan}`);
+    const jam = isian(page, "Jam berangkat baru");
+    await tungguHidup(jam);
+    await jam.fill("07:30");
+    await isian(page, "Alasan ubah jam").fill("Perbaikan jalan di Sibolangit");
+    await page.getByRole("button", { name: "Ubah jam berangkat" }).click();
+    await expect(page.getByTestId("tiket-terkena")).toHaveText("1");
+    await page.getByRole("dialog").getByRole("button", { name: "Ubah jam", exact: true }).click();
+    await tungguPemberitahuan(page, /Jam berangkat diubah menjadi 07\.30\. 1 pesanan diberi tahu/);
+    jamDigeser = true;
+    await periksaTampilan(page, "admin: perjalanan setelah jam diubah");
+    await expect.poll(() => hitung("SELECT count(*)::int AS n FROM pesan_tiruan WHERE tujuan = $1 AND isi LIKE '%Jam berangkat%refund penuh%'", ["+6281234567822"])).toBe(1);
+
+    // Hapus tidak ada: pesanan dibatalkan dengan alasan. Karena jamnya diubah PO, refundnya penuh.
+    await page.goto(`/admin/pesanan/${kodeUji}`);
+    await expect(page.getByText("Jam berangkat perjalanan ini pernah diubah")).toBeVisible();
+    await expect(page.getByTestId("nilai-refund")).toHaveText("Rp150.000");
+    const alasanBatal = isian(page, "Alasan pembatalan");
+    await tungguHidup(alasanBatal);
+    await alasanBatal.fill("Jam baru tidak cocok untuk penumpang");
+    await page.getByRole("button", { name: "Batalkan pesanan" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Refund Rp150.000 masuk ke daftar bagian keuangan");
+    await page.getByRole("dialog").getByRole("button", { name: "Batalkan pesanan" }).click();
+    await tungguPemberitahuan(page, /Pesanan dibatalkan\. Refund Rp150\.000/);
+    await expect(page.getByRole("button", { name: "Batalkan pesanan" })).toHaveCount(0);
+    await expect(page.getByTestId("riwayat-pesanan").first()).toContainText("Jam baru tidak cocok untuk penumpang");
+    expect(await kueri("SELECT p.status, r.alasan, r.nilai FROM pesanan p JOIN refund r ON r.pesanan_id = p.id WHERE p.kode_booking = $1", [kodeUji])).toEqual([{ status: "refund", alasan: "dibatalkan_po", nilai: 150_000 }]);
+    // Setiap perubahan tercatat di log audit atas nama admin.
+    expect(await hitung("SELECT count(*)::int AS n FROM log_audit WHERE entitas = 'pesanan' AND entitas_id = $1 AND aksi IN ('ubah', 'batalkan')", [kodeUji])).toBe(4);
+    await periksaTampilan(page, "admin: pesanan dibatalkan");
+    await konteks.close();
+
+    // Aturan 11: peran lain tidak bisa membuka daftar atau rincian pesanan admin.
+    for (const peran of ["loket", "kru", "keuangan"] as const) {
+      const lain = await sebagai(browser, peran);
+      for (const jalur of ["/admin/pesanan", `/admin/pesanan/${kodeUji}`, `/admin/pesanan/${kodeUji}/pindah`]) {
         await lain.page.goto(jalur);
         await expect(lain.page, `${peran} ${jalur}`).toHaveURL(/\/staf\/tanpa-akses$/);
       }

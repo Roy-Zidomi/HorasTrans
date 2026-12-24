@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   MapPin,
   Menu,
+  ReceiptText,
   Route,
   ScrollText,
   SlidersHorizontal,
@@ -35,6 +36,7 @@ const MENU: Kelompok[] = [
       { href: "/admin", label: "Ringkasan", ikon: LayoutGrid },
       // PRD "Panel admin": pesanan ditambah lewat layar loket.
       { href: "/loket", label: "Jual di loket", ikon: Ticket },
+      { href: "/admin/pesanan", label: "Pesanan", ikon: ReceiptText },
     ],
   },
   {

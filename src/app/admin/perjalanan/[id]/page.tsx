@@ -12,7 +12,7 @@ import { formatRupiah } from "@/lib/uang";
 import { formatJam, formatTanggalJam, formatTanggalPanjang, lewatHari } from "@/lib/waktu";
 import { ambilOperasi, type RincianOperasi } from "@/server/layanan/operasi";
 import { wajibHalaman } from "@/server/sesi";
-import { AturTanpaKursi, FormBatalPerjalanan, FormGantiBus, FormKru } from "./operasi";
+import { AturTanpaKursi, FormBatalPerjalanan, FormGantiBus, FormKru, FormUbahJam } from "./operasi";
 
 export const metadata: Metadata = { title: "Perjalanan" };
 
@@ -133,6 +133,15 @@ async function Isi({ params }: PageProps<"/admin/perjalanan/[id]">) {
               <p className="text-sm text-tinta-kedua">Tidak ada bus aktif lain di kelas {p.kelas}.</p>
             ) : (
               <FormGantiBus perjalananId={p.id} busKini={{ nomorPolisi: p.nomorPolisi, jumlahKursi: p.jumlahKursi }} pilihan={o.pilihanBus} terjual={o.hitung.terjual} />
+            )}
+          </Bagian>
+          <Bagian judul="Ubah jam berangkat" keterangan="Untuk perjalanan yang sudah punya tiket. Penumpang diberi tahu dan boleh refund penuh.">
+            {o.hitung.pesananTerbit + o.hitung.pesananMenunggu === 0 ? (
+              <p className="text-sm text-tinta-kedua">Perjalanan ini belum punya tiket, jadi jamnya mengikuti jadwal. Ubah jam berangkat di halaman jadwalnya.</p>
+            ) : o.hitung.sudahNaik > 0 || p.berangkatPada <= new Date() ? (
+              <p className="text-sm text-tinta-kedua">Bus sudah berangkat atau sudah ada penumpang yang naik, jadi jamnya tidak bisa diubah lagi.</p>
+            ) : (
+              <FormUbahJam key={p.berangkatPada.toISOString()} perjalananId={p.id} jamKini={formatJam(p.berangkatPada).replace(".", ":")} tiket={o.hitung.terjual + o.hitung.terkunci} pesanan={o.hitung.pesananTerbit + o.hitung.pesananMenunggu} />
             )}
           </Bagian>
           <Bagian judul="Batalkan perjalanan" keterangan="Pesanan yang sudah dibayar direfund 100% termasuk biaya layanan, dan penumpang diberi tahu.">

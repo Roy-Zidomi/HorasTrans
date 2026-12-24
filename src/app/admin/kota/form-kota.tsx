@@ -9,6 +9,7 @@ import { GalatForm, SegarSaatKembali, useKirim } from "@/komponen/ui/kirim";
 import { usePemberitahuan } from "@/komponen/ui/pemberitahuan";
 import { Bagian } from "@/komponen/ui/tata";
 import { TautanTombol, Tombol } from "@/komponen/ui/tombol";
+import { Catatan } from "@/komponen/ui/status";
 import { aksiBuatKota, aksiSimpanTitikNaik, aksiUbahKota } from "./aksi";
 
 const PETUNJUK_PETA = "Opsional. Salin lintang dan bujur dari aplikasi peta, misalnya 3.6422, 98.8853.";
@@ -116,7 +117,8 @@ export function FormNamaKota({ id, nama }: { id: number; nama: string }) {
   );
 }
 
-export type TitikUntukForm = { id: number; nama: string; alamat: string; titikPeta: string; aktif: boolean };
+/** `pesananMendatang`: pesanan berlaku yang penumpangnya belum naik atau turun di titik ini. */
+export type TitikUntukForm = { id: number; nama: string; alamat: string; titikPeta: string; aktif: boolean; pesananMendatang?: number };
 
 /** Tombol yang membuka dialog tambah atau ubah titik naik. */
 export function TombolTitikNaik({ kotaId, namaKota, titik }: { kotaId: number; namaKota: string; titik?: TitikUntukForm }) {
@@ -160,6 +162,12 @@ export function TombolTitikNaik({ kotaId, namaKota, titik }: { kotaId: number; n
         >
           <GalatForm pesan={pesan} />
           <IsianTitik awalan="" galat={galat} awal={titik} />
+          {/* PRD "Panel admin": sebelum menyimpan perubahan yang berdampak ke penumpang, admin melihat jumlah yang terkena. */}
+          {titik && (titik.pesananMendatang ?? 0) > 0 && (
+            <Catatan jenis="waspada" judul={`${titik.pesananMendatang} pesanan mendatang memakai titik ini`}>
+              Bila alamat atau titik petanya diubah, pemesannya diberi tahu alamat baru lewat email dan WhatsApp.
+            </Catatan>
+          )}
           {titik && (
             <KotakCentang
               name="aktif"

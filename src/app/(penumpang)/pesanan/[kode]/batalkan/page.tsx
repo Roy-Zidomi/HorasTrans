@@ -142,7 +142,7 @@ async function Isi({ params }: PageProps<"/pesanan/[kode]/batalkan">) {
       ) : (
         <>
           {p.refund!.alasan === "dibatalkan_po" && (
-            <Catatan jenis="info" judul={`Perjalanan ini dibatalkan ${NAMA_PO}`}>
+            <Catatan jenis="info" judul={p.refund!.tingkat === "jadwal_diubah" ? `Jam berangkat perjalanan ini diubah ${NAMA_PO}` : `Perjalanan ini dibatalkan ${NAMA_PO}`}>
               Seluruh pembayaran dikembalikan, termasuk biaya layanan.
             </Catatan>
           )}

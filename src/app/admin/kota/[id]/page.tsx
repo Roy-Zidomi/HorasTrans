@@ -100,7 +100,7 @@ async function Isi({ params }: Pick<PageProps<"/admin/kota/[id]">, "params">) {
                       )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      <TombolTitikNaik kotaId={kota.id} namaKota={kota.nama} titik={{ id: t.id, nama: t.nama, alamat: t.alamat, titikPeta: peta, aktif: t.aktif }} />
+                      <TombolTitikNaik kotaId={kota.id} namaKota={kota.nama} titik={{ id: t.id, nama: t.nama, alamat: t.alamat, titikPeta: peta, aktif: t.aktif, pesananMendatang: t.pesananMendatang }} />
                       <TombolHapus
                         label="Hapus"
                         ikon={<Trash2 size={16} strokeWidth={1.5} aria-hidden />}

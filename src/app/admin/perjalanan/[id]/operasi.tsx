@@ -9,7 +9,7 @@ import { usePemberitahuan } from "@/komponen/ui/pemberitahuan";
 import { Catatan } from "@/komponen/ui/status";
 import { Tombol } from "@/komponen/ui/tombol";
 import { formatRupiah } from "@/lib/uang";
-import { aksiAturKru, aksiBatalkanPerjalanan, aksiGantiBus, aksiPindahKursi, aksiRefundTiketPo } from "../aksi";
+import { aksiAturKru, aksiBatalkanPerjalanan, aksiGantiBus, aksiPindahKursi, aksiRefundTiketPo, aksiUbahJam } from "../aksi";
 
 type BusPilihan = { id: number; nomorPolisi: string; jumlahKursi: number; bentrok: string | null };
 
@@ -100,6 +100,73 @@ export function FormGantiBus({ perjalananId, busKini, pilihan, terjual }: { perj
           </li>
           <li>Tiket yang nomor kursinya tidak ada di bus pengganti tidak dihapus dan tidak dibatalkan.</li>
           <li>Pesanan yang belum dibayar pada kursi yang tidak ada di bus pengganti dibatalkan.</li>
+        </ul>
+      </Dialog>
+    </form>
+  );
+}
+
+/** PRD "Panel admin", baris Jadwal: jam berangkat perjalanan bertiket diubah; penumpang diberi tahu dan boleh refund penuh. */
+export function FormUbahJam({ perjalananId, jamKini, tiket, pesanan }: { perjalananId: number; jamKini: string; tiket: number; pesanan: number }) {
+  const router = useRouter();
+  const { tampil } = usePemberitahuan();
+  const [jam, setJam] = useState(jamKini);
+  const [alasan, setAlasan] = useState("");
+  const [tanya, setTanya] = useState(false);
+  const { kirim, tunda, galat, pesan, refForm, bersihkan } = useKirim(aksiUbahJam, {
+    onBerhasil: (d) => {
+      setTanya(false);
+      setAlasan("");
+      tampil(d.pesan);
+      router.refresh();
+    },
+    onGagal: () => setTanya(false),
+  });
+
+  return (
+    <form
+      method="post"
+      ref={refForm}
+      noValidate
+      className="flex flex-col gap-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        bersihkan();
+        setTanya(true);
+      }}
+    >
+      <GalatForm pesan={pesan} />
+      <div className="grid gap-x-4 gap-y-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
+        <Isian label="Jam berangkat baru" name="jam" type="time" required value={jam} onChange={(e) => setJam(e.target.value)} galat={galat.jam} petunjuk="Dari kota pertama, WIB." className="font-mono" />
+        <Isian label="Alasan ubah jam" name="alasan" required maxLength={200} value={alasan} onChange={(e) => setAlasan(e.target.value)} galat={galat.alasan} petunjuk="Ikut dikirim ke penumpang." placeholder="Perbaikan jalan di Sibolangit" />
+      </div>
+      <div>
+        <Tombol type="submit" varian="kedua" disabled={jam === jamKini || jam === ""}>
+          Ubah jam berangkat
+        </Tombol>
+      </div>
+
+      <Dialog
+        terbuka={tanya}
+        onTutup={() => setTanya(false)}
+        judul={`Ubah jam berangkat dari ${jamKini.replace(":", ".")} menjadi ${jam.replace(":", ".")}?`}
+        kaki={
+          <>
+            <Tombol varian="kedua" onClick={() => setTanya(false)}>
+              Batal
+            </Tombol>
+            <Tombol tunda={tunda} onClick={() => kirim({ perjalananId, jam, alasan })}>
+              Ubah jam
+            </Tombol>
+          </>
+        }
+      >
+        <ul className="flex list-disc flex-col gap-2 pl-5 text-sm text-tinta-kedua">
+          <li>
+            <span data-uji="tiket-terkena" className="font-mono text-tinta">{tiket}</span> tiket pada <span className="font-mono text-tinta">{pesanan}</span> pesanan terkena. Pemesannya diberi tahu lewat email dan WhatsApp.
+          </li>
+          <li>Mereka boleh membatalkan dengan refund penuh sebelum bus berangkat. Tidak ada tiket yang dibatalkan otomatis.</li>
+          <li>Jam di semua kota bergeser sama banyak. Lama tempuh dan singgah tidak berubah.</li>
         </ul>
       </Dialog>
     </form>
