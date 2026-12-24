@@ -259,8 +259,12 @@ async function Hasil({ searchParams }: Pick<PageProps<"/cari">, "searchParams">)
       ) : hasil.jumlahSemua === 0 ? (
         <Kosong
           ikon={CalendarX}
-          judul="Tidak ada keberangkatan pada tanggal ini"
-          keterangan="Bus untuk tanggal ini sudah berangkat semua atau jadwalnya belum dibuka. Coba tanggal lain."
+          judul={hasil.hanyaLoket > 0 ? "Tidak ada keberangkatan yang dijual di web pada tanggal ini" : "Tidak ada keberangkatan pada tanggal ini"}
+          keterangan={
+            hasil.hanyaLoket > 0
+              ? `${hasil.hanyaLoket} keberangkatan pada tanggal ini hanya dijual di loket. Beli di loket, atau coba tanggal lain.`
+              : "Bus untuk tanggal ini sudah berangkat semua atau jadwalnya belum dibuka. Coba tanggal lain."
+          }
           aksi={
             <TautanTombol varian="kedua" href={alamatCari({ ...p, tanggal: tambahHari(p.tanggal, 1) })}>
               Lihat {formatHariTanggal(tambahHari(p.tanggal, 1))}
@@ -291,6 +295,11 @@ async function Hasil({ searchParams }: Pick<PageProps<"/cari">, "searchParams">)
                   <KartuJadwal key={`${j.perjalananId}-${j.urutanNaik}-${j.urutanTurun}`} j={j} hasil={hasil} />
                 ))}
               </ul>
+              {hasil.hanyaLoket > 0 && (
+                <p data-uji="hanya-loket" className="text-sm text-tinta-kedua">
+                  {hasil.hanyaLoket} keberangkatan lain pada tanggal ini hanya dijual di loket
+                </p>
+              )}
             </section>
           )}
         </>

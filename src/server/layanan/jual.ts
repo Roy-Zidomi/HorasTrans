@@ -35,11 +35,15 @@ const PESAN_TUTUP = {
   tutup_web: "Penjualan di web untuk keberangkatan ini sudah ditutup. Tiket masih bisa dibeli di loket selama kursi tersedia.",
 } as const;
 
+export const PESAN_HANYA_LOKET = "Keberangkatan ini tidak dijual di web. Tiket bisa dibeli di loket.";
+
 export async function siapkanPenjualan(tx: Tx, data: PermintaanKursi, sekarang: Date, kanal: KanalJual): Promise<SiapJual> {
   const ruas = await muatRuas(tx, data.perjalananId, data.urutanNaik, data.urutanTurun);
   if (!ruas) throw new GalatAturan("Perjalanan ini tidak ditemukan. Cari lagi dari halaman awal.");
   if (ruas.statusPerjalanan !== "terjadwal") throw new GalatAturan("Perjalanan ini dibatalkan. Pilih keberangkatan lain.");
   if (!ruas.kotaNaik.aktif || !ruas.kotaTurun.aktif) throw new GalatAturan("Kota naik atau kota turun ini sedang tidak dilayani.");
+  // Admin memilih jadwal yang dijual di web. Diperiksa di sini, bukan hanya disembunyikan dari pencarian (Aturan 11).
+  if (kanal === "web" && !ruas.dijualDiWeb) throw new GalatAturan(PESAN_HANYA_LOKET);
 
   // PRD "Batas penjualan": web tutup beberapa menit sebelum berangkat; loket menjual sampai bus
   // meninggalkan kota naik. Masa jual (berapa hari sebelum berangkat tiket mulai dijual) sama untuk keduanya.

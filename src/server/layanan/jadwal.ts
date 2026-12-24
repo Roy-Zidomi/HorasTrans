@@ -150,7 +150,7 @@ function masaPerluTarif(j: Pick<Jadwal, "berlakuDari" | "berlakuSampai">) {
 
 export async function daftarJadwal(
   aktor: AktorMungkin,
-  saring: { q?: string; status?: string; ruteId?: number | null; halaman?: number } = {},
+  saring: { q?: string; status?: string; ruteId?: number | null; web?: string; halaman?: number } = {},
 ): Promise<HasilDaftar<BarisJadwal>> {
   wajibIzin(aktor, "master:lihat");
   const halaman = saring.halaman ?? 1;
@@ -159,6 +159,7 @@ export async function daftarJadwal(
     saring.q ? ilike(jadwal.nama, polaCari(saring.q)) : undefined,
     aktif === undefined ? undefined : eq(jadwal.aktif, aktif),
     saring.ruteId ? eq(jadwal.ruteId, saring.ruteId) : undefined,
+    saring.web === "ya" ? eq(jadwal.dijualDiWeb, true) : saring.web === "tidak" ? eq(jadwal.dijualDiWeb, false) : undefined,
   );
   const [baris, total] = await Promise.all([
     db
@@ -485,3 +486,28 @@ export async function aktifkanJadwal(aktor: AktorMungkin, id: number): Promise<{
 }
 
 export { TANPA_AKHIR };
+
+/**
+ * Admin memilih jadwal yang dijual di web (Tahap 4, percontohan). Jadwal yang tidak dijual di
+ * web tidak muncul di pencarian web dan ditolak saat dipesan dari web; loket tetap menjualnya.
+ * Pesanan yang sudah ada tidak disentuh: yang sudah terbit tetap berlaku, yang menunggu
+ * pembayaran masih bisa dibayar sampai batas bayarnya.
+ */
+export async function aturJualWeb(aktor: AktorMungkin, id: number, dijual: boolean): Promise<{ pesan: string }> {
+  wajibIzin(aktor, "master:ubah");
+  return db.transaction(async (tx) => {
+    const [j] = await tx.select().from(jadwal).where(eq(jadwal.id, id)).for("update");
+    if (!j) throw new GalatTidakDitemukan("Jadwal");
+    if (j.dijualDiWeb === dijual) return { pesan: dijual ? `Jadwal ${j.nama} sudah dijual di web` : `Jadwal ${j.nama} sudah tidak dijual di web` };
+    await tx.update(jadwal).set({ dijualDiWeb: dijual }).where(eq(jadwal.id, id));
+    await catatAudit(tx, aktor, {
+      aksi: "ubah",
+      entitas: "jadwal",
+      entitasId: id,
+      ringkasan: dijual ? `Membuka penjualan web jadwal ${j.nama}.` : `Menghentikan penjualan web jadwal ${j.nama}. Loket tetap menjualnya.`,
+      sebelum: { dijualDiWeb: j.dijualDiWeb },
+      sesudah: { dijualDiWeb: dijual },
+    });
+    return { pesan: dijual ? `Jadwal ${j.nama} sekarang dijual di web` : `Jadwal ${j.nama} tidak lagi dijual di web; loket tetap menjualnya` };
+  });
+}

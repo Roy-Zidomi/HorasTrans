@@ -10,7 +10,7 @@
 import { and, asc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db/klien";
-import { bus, kelas, kota, perjalanan, perjalananKota } from "@/db/skema";
+import { bus, jadwal, kelas, kota, perjalanan, perjalananKota } from "@/db/skema";
 import { BAGIAN_HARI, bagianHari, MAKS_PENUMPANG, statusJual, type AlasanTutup, type BagianHari, type StatusJual } from "@/lib/penjualan";
 import { hariIniWib, lewatHari, tambahHari, tanggalWib, wibKeUtc } from "@/lib/waktu";
 import { bilangan, idPilihan, tanggal, urai, z } from "../validasi";
@@ -22,8 +22,10 @@ export type KotaPilihan = { id: number; nama: string };
 /**
  * Kota untuk form pencarian dan pasangan asal-tujuan yang benar-benar dilayani:
  * keduanya aktif, punya titik naik aktif, dan berurutan pada rute aktif yang berjadwal.
+ * Untuk web, jadwalnya juga harus dijual di web.
  */
-export async function pilihanPencarian(): Promise<{ kota: KotaPilihan[]; pasangan: [number, number][] }> {
+export async function pilihanPencarian(opsi: { kanal?: "web" | "loket" } = {}): Promise<{ kota: KotaPilihan[]; pasangan: [number, number][] }> {
+  const hanyaWeb = opsi.kanal !== "loket";
   const baris = await db.execute<{ asal: number; tujuan: number }>(sql`
     SELECT DISTINCT a.kota_id AS asal, b.kota_id AS tujuan
     FROM rute r
@@ -32,7 +34,7 @@ export async function pilihanPencarian(): Promise<{ kota: KotaPilihan[]; pasanga
     JOIN kota ka ON ka.id = a.kota_id AND ka.aktif
     JOIN kota kb ON kb.id = b.kota_id AND kb.aktif
     WHERE r.aktif
-      AND EXISTS (SELECT 1 FROM jadwal j WHERE j.rute_id = r.id AND j.aktif)
+      AND EXISTS (SELECT 1 FROM jadwal j WHERE j.rute_id = r.id AND j.aktif AND (j.dijual_di_web OR NOT ${hanyaWeb}))
       AND EXISTS (SELECT 1 FROM titik_naik t WHERE t.kota_id = a.kota_id AND t.aktif)
       AND EXISTS (SELECT 1 FROM titik_naik t WHERE t.kota_id = b.kota_id AND t.aktif)
   `);
@@ -98,6 +100,8 @@ export type HasilCari = {
   perjalanan: PilihanPerjalanan[];
   /** Tanggal lebih awal dari hari ini. */
   tanggalLewat: boolean;
+  /** Keberangkatan pada tanggal ini yang tidak dijual di web (hanya di loket). Selalu nol untuk kanal loket. */
+  hanyaLoket: number;
 };
 
 const naik = alias(perjalananKota, "naik");
@@ -126,9 +130,9 @@ export async function cariPerjalanan(masukan: unknown, opsi: OpsiCari = {}): Pro
     kelasId: data.kelasId ?? null,
   };
   if (!asal || !tujuan) {
-    return { asal: asal ?? { id: data.asalId, nama: "" }, tujuan: tujuan ?? { id: data.tujuanId, nama: "" }, ...dasar, kelasTersedia: [], jumlahSemua: 0, perjalanan: [], tanggalLewat: false };
+    return { asal: asal ?? { id: data.asalId, nama: "" }, tujuan: tujuan ?? { id: data.tujuanId, nama: "" }, ...dasar, kelasTersedia: [], jumlahSemua: 0, perjalanan: [], tanggalLewat: false, hanyaLoket: 0 };
   }
-  const kepala = { asal: { id: asal.id, nama: asal.nama }, tujuan: { id: tujuan.id, nama: tujuan.nama }, ...dasar };
+  const kepala = { asal: { id: asal.id, nama: asal.nama }, tujuan: { id: tujuan.id, nama: tujuan.nama }, ...dasar, hanyaLoket: 0 };
   if (data.tanggal < hariIniWib(sekarang)) return { ...kepala, kelasTersedia: [], jumlahSemua: 0, perjalanan: [], tanggalLewat: true };
   // Kota nonaktif tetap dilewati bus, tetapi tidak bisa dipilih penumpang.
   if (!asal.aktif || !tujuan.aktif) return { ...kepala, kelasTersedia: [], jumlahSemua: 0, perjalanan: [], tanggalLewat: false };
@@ -147,6 +151,7 @@ export async function cariPerjalanan(masukan: unknown, opsi: OpsiCari = {}): Pro
         tibaPada: turun.tibaPada,
         kelasId: bus.kelasId,
         kelas: kelas.nama,
+        dijualDiWeb: jadwal.dijualDiWeb,
         jumlahKursi: sql<number>`(SELECT count(*)::int FROM kursi k WHERE k.denah_id = "bus"."denah_id")`,
         // Kosong di SELURUH ruas [naik, turun): kursi yang terisi di sebagian ruas saja tidak dihitung.
         sisaKursi: sql<number>`(
@@ -169,6 +174,7 @@ export async function cariPerjalanan(masukan: unknown, opsi: OpsiCari = {}): Pro
       .from(naik)
       .innerJoin(turun, and(eq(turun.perjalananId, naik.perjalananId), gt(turun.urutan, naik.urutan), eq(turun.kotaId, tujuan.id)))
       .innerJoin(perjalanan, and(eq(perjalanan.id, naik.perjalananId), eq(perjalanan.status, "terjadwal")))
+      .innerJoin(jadwal, eq(jadwal.id, perjalanan.jadwalId))
       .innerJoin(bus, eq(bus.id, perjalanan.busId))
       .innerJoin(kelas, eq(kelas.id, bus.kelasId))
       // Yang sudah meninggalkan kota asal tidak muncul (P-01).
@@ -181,9 +187,15 @@ export async function cariPerjalanan(masukan: unknown, opsi: OpsiCari = {}): Pro
   if (adaTitikNaik.length === 0 || adaTitikTurun.length === 0) return { ...kepala, kelasTersedia: [], jumlahSemua: 0, perjalanan: [], tanggalLewat: false };
 
   const semua: PilihanPerjalanan[] = [];
+  let hanyaLoket = 0;
   for (const b of baris) {
     // Pasangan kota tanpa tarif belum bisa dijual.
     if (b.harga == null || !b.berangkatPada || !b.tibaPada) continue;
+    // Jadwal yang tidak dijual di web tidak ditawarkan di web; penumpang hanya diberi tahu jumlahnya.
+    if (opsi.kanal !== "loket" && !b.dijualDiWeb) {
+      hanyaLoket += 1;
+      continue;
+    }
     const jual = statusJual({ sekarang, berangkatPada: b.berangkatPada, menitTutupWeb: opsi.kanal === "loket" ? 0 : aturan.menitTutupPenjualanWeb, hariMasaJual });
     const cukup = b.sisaKursi >= data.penumpang;
     semua.push({
@@ -210,7 +222,7 @@ export async function cariPerjalanan(masukan: unknown, opsi: OpsiCari = {}): Pro
   const tersaring = semua.filter((p) => (data.waktu.length === 0 || data.waktu.includes(p.bagian)) && (!data.kelasId || p.kelasId === data.kelasId));
   if (data.urut === "harga") tersaring.sort((x, y) => x.harga - y.harga || x.berangkatPada.getTime() - y.berangkatPada.getTime());
 
-  return { ...kepala, kelasTersedia, jumlahSemua: semua.length, perjalanan: tersaring, tanggalLewat: false };
+  return { ...kepala, kelasTersedia, jumlahSemua: semua.length, perjalanan: tersaring, tanggalLewat: false, hanyaLoket };
 }
 
 // ---------------------------------------------------------------------------
@@ -234,8 +246,10 @@ export type RincianRuas = {
   /** Null bila pasangan kota ini belum bertarif. */
   harga: number | null;
   jual: StatusJual;
-  /** Benar bila ruas ini boleh dipesan sekarang: perjalanan jalan, kota aktif, bertarif, dalam masa jual. */
+  /** Benar bila ruas ini boleh dipesan sekarang: perjalanan jalan, kota aktif, bertarif, dalam masa jual, dan (untuk web) jadwalnya dijual di web. */
   bisaDipesan: boolean;
+  /** Benar bila satu-satunya penghalang di web adalah jadwalnya hanya dijual di loket. */
+  hanyaLoket: boolean;
   menitKunci: number;
   titikNaik: TitikPilihan[];
   titikTurun: TitikPilihan[];
@@ -272,7 +286,9 @@ export async function rincianRuas(masukan: unknown, opsi: OpsiCari = {}): Promis
   ]);
 
   const jual = statusJual({ sekarang, berangkatPada: ruas.berangkatPada, menitTutupWeb: opsi.kanal === "loket" ? 0 : aturan.menitTutupPenjualanWeb, hariMasaJual });
+  const hanyaLoket = opsi.kanal !== "loket" && !ruas.dijualDiWeb;
   const bisaDipesan =
+    !hanyaLoket &&
     jual.bisa &&
     ruas.statusPerjalanan === "terjadwal" &&
     ruas.kotaNaik.aktif &&
@@ -289,6 +305,7 @@ export async function rincianRuas(masukan: unknown, opsi: OpsiCari = {}): Promis
     harga: tarif?.harga ?? null,
     jual,
     bisaDipesan,
+    hanyaLoket,
     menitKunci: aturan.menitKunciKursi,
     titikNaik,
     titikTurun,

@@ -16,6 +16,7 @@ import type { DbAtauTx, Tx } from "@/db/klien";
 import {
   aturanLayanan,
   bus,
+  jadwal,
   kelas,
   kota,
   kursi,
@@ -46,6 +47,8 @@ export type Ruas = {
   kelasId: number;
   kelas: string;
   denahId: number;
+  /** Salah bila admin tidak menjual jadwal perjalanan ini di web; loket tetap menjualnya. */
+  dijualDiWeb: boolean;
 };
 
 const naik = alias(perjalananKota, "naik");
@@ -67,8 +70,10 @@ export async function muatRuas(dbx: DbAtauTx, perjalananId: number, urutanNaik: 
       kelasId: bus.kelasId,
       kelas: kelas.nama,
       denahId: bus.denahId,
+      dijualDiWeb: jadwal.dijualDiWeb,
     })
     .from(perjalanan)
+    .innerJoin(jadwal, eq(jadwal.id, perjalanan.jadwalId))
     .innerJoin(naik, and(eq(naik.perjalananId, perjalanan.id), eq(naik.urutan, urutanNaik)))
     .innerJoin(turun, and(eq(turun.perjalananId, perjalanan.id), eq(turun.urutan, urutanTurun)))
     .innerJoin(kotaNaik, eq(kotaNaik.id, naik.kotaId))

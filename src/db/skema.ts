@@ -1,5 +1,6 @@
 /**
- * Skema basis data: Tahap 1 (Fondasi), Tahap 2 (Penjualan web), dan Tahap 3 (Operasional).
+ * Skema basis data: Tahap 1 (Fondasi), Tahap 2 (Penjualan web), Tahap 3 (Operasional), dan
+ * Tahap 4 (Kesiapan rilis).
  *
  * Nama tabel dan kolom memakai istilah PRD (bahasa Indonesia) supaya data bisa
  * dibaca langsung oleh tim PO. Batasan yang tidak bisa dinyatakan Drizzle
@@ -323,6 +324,11 @@ export const jadwal = pgTable(
     /** Kosong berarti tanpa batas akhir; perjalanan dibuat bergulir oleh worker. */
     berlakuSampai: date("berlaku_sampai", { mode: "string" }),
     aktif: boolean("aktif").notNull().default(true),
+    /**
+     * Salah berarti keberangkatan jadwal ini tidak muncul dan tidak bisa dipesan di web;
+     * loket tetap menjualnya. Dipakai untuk percontohan yang hanya membuka sebagian jadwal.
+     */
+    dijualDiWeb: boolean("dijual_di_web").notNull().default(true),
     ...cap,
   },
   (t) => [
@@ -652,11 +658,22 @@ export const pindai = pgTable(
     cara: text("cara").notNull(),
     /** naik, ditolak, tidak_hadir, atau batal_tanda. */
     hasil: text("hasil").notNull(),
-    /** Untuk hasil ditolak: tidak_dikenal, salah_perjalanan, sudah_dipakai, tiket_dibatalkan, belum_dibayar, perjalanan_dibatalkan. */
+    /**
+     * Untuk hasil ditolak: tidak_dikenal, salah_perjalanan, sudah_dipakai, tiket_dibatalkan, belum_dibayar,
+     * perjalanan_dibatalkan, tidak_di_manifes (dipindai tanpa sinyal dan tidak ada di manifes tersimpan),
+     * atau di_luar_jendela (dipindai tanpa sinyal di luar jam pemindaian).
+     */
     alasan: text("alasan"),
+    /** Untuk pindaian tanpa sinyal: jam di ponsel kru saat memindai, dibatasi supaya tidak melewati jam server. */
     waktu: waktu("waktu").notNull().defaultNow(),
+    /** O-06: nomor acak yang dibuat ponsel kru untuk tiap pindaian tanpa sinyal, supaya sinkron yang terulang tidak mencatat dua kali. */
+    idKlien: uuid("id_klien"),
+    /** O-06: kapan pindaian tanpa sinyal sampai di server. Kosong untuk pindaian yang langsung tersambung. */
+    disinkronkanPada: waktu("disinkronkan_pada"),
   },
   (t) => [
+    uniqueIndex("pindai_id_klien_unik").on(t.idKlien).where(sql`id_klien IS NOT NULL`),
+    check("pindai_luring_lengkap", sql`(id_klien IS NULL) = (disinkronkan_pada IS NULL)`),
     check("pindai_cara_sah", sql`cara IN ('qr', 'manual')`),
     check("pindai_hasil_sah", sql`hasil IN ('naik', 'ditolak', 'tidak_hadir', 'batal_tanda')`),
     check("pindai_tolak_beralasan", sql`(hasil = 'ditolak') = (alasan IS NOT NULL)`),
@@ -823,8 +840,9 @@ export const pengiriman = pgTable(
       .references(() => pesanan.id, { onDelete: "cascade" }),
     kanal: kanalPengiriman("kanal").notNull(),
     /**
-     * Isi pesannya: tiket (e-tiket), atau pemberitahuan perubahan (O-05, O-07):
-     * bus_diganti, kursi_diganti, perjalanan_batal, refund_po, refund_selesai.
+     * Isi pesannya: tiket (e-tiket), pemberitahuan perubahan (O-05, O-07): bus_diganti,
+     * kursi_diganti, perjalanan_batal, refund_po, refund_selesai, atau pengingat keberangkatan
+     * (P-10): pengingat_24, pengingat_3.
      */
     jenis: text("jenis").notNull().default("tiket"),
     /** Bahan isi pemberitahuan, misalnya nomor polisi bus lama dan baru. Tanpa data pribadi. */
@@ -841,7 +859,12 @@ export const pengiriman = pgTable(
     terkirimPada: waktu("terkirim_pada"),
     ...cap,
   },
-  (t) => [index("pengiriman_pesanan_idx").on(t.pesananId), index("pengiriman_antre_idx").on(t.cobaBerikutPada).where(sql`status = 'antre'`)],
+  (t) => [
+    index("pengiriman_pesanan_idx").on(t.pesananId),
+    index("pengiriman_antre_idx").on(t.cobaBerikutPada).where(sql`status = 'antre'`),
+    // P-10: tiap pengingat paling banyak sekali per pesanan dan kanal, walaupun worker jalan ganda atau terulang.
+    uniqueIndex("pengiriman_pengingat_unik").on(t.pesananId, t.jenis, t.kanal).where(sql`jenis IN ('pengingat_24', 'pengingat_3')`),
+  ],
 );
 
 // ---------------------------------------------------------------------------
@@ -1018,6 +1041,57 @@ export const masaJualKhusus = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// Pemantauan (Tahap 4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Hal yang perlu dilihat orang: webhook ditolak atau gagal diproses, pesan ke penumpang yang
+ * menyerah, tugas worker yang gagal, galat server. Kejadian yang sama selama belum ditangani
+ * hanya menambah hitungan, tidak membuat baris baru. Tanpa data pribadi: `ringkasan` dan
+ * `data` hanya memuat kode booking, nama tugas, nama penyedia, dan pesan galat yang sudah disaring.
+ */
+export const peringatan = pgTable(
+  "peringatan",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    jenis: text("jenis").notNull(),
+    /** Pembeda di dalam satu jenis, misalnya nama penyedia, nama tugas, atau kode booking. */
+    kunci: text("kunci").notNull(),
+    tingkat: text("tingkat").notNull(),
+    ringkasan: text("ringkasan").notNull(),
+    data: jsonb("data").$type<Record<string, string | number | boolean | null> | null>(),
+    jumlah: integer("jumlah").notNull().default(1),
+    pertamaPada: waktu("pertama_pada").notNull().defaultNow(),
+    terakhirPada: waktu("terakhir_pada").notNull().defaultNow(),
+    status: text("status").notNull().default("baru"),
+    ditanganiOleh: uuid("ditangani_oleh").references(() => pengguna.id, { onDelete: "set null" }),
+    ditanganiPada: waktu("ditangani_pada"),
+    catatan: text("catatan"),
+    /** Kapan terakhir diteruskan ke saluran peringatan (ADAPTER_PERINGATAN). */
+    diberitahukanPada: waktu("diberitahukan_pada"),
+  },
+  (t) => [
+    check("peringatan_tingkat_sah", sql`tingkat IN ('tinggi', 'sedang')`),
+    check("peringatan_status_sah", sql`status IN ('baru', 'ditangani')`),
+    check("peringatan_jumlah_sah", sql`jumlah >= 1`),
+    check("peringatan_ditangani_lengkap", sql`(status = 'ditangani') = (ditangani_pada IS NOT NULL)`),
+    uniqueIndex("peringatan_terbuka_unik").on(t.jenis, t.kunci).where(sql`status = 'baru'`),
+    index("peringatan_status_idx").on(t.status, t.terakhirPada),
+  ],
+);
+
+/** Satu baris per tugas worker: kapan terakhir selesai dan kapan terakhir gagal. Dibaca /api/sehat/worker dan halaman pemantauan. */
+export const detakWorker = pgTable("detak_worker", {
+  tugas: text("tugas").primaryKey(),
+  tiapDetik: integer("tiap_detik").notNull(),
+  terakhirSelesaiPada: waktu("terakhir_selesai_pada"),
+  terakhirGagalPada: waktu("terakhir_gagal_pada"),
+  galatTerakhir: text("galat_terakhir"),
+  lamaMs: integer("lama_ms"),
+  diubahPada: waktu("diubah_pada").notNull().defaultNow(),
+});
+
+// ---------------------------------------------------------------------------
 // Log audit
 // ---------------------------------------------------------------------------
 
@@ -1052,6 +1126,8 @@ export const logAudit = pgTable(
 // ---------------------------------------------------------------------------
 
 export type Peran = (typeof peranPengguna.enumValues)[number];
+export type Peringatan = typeof peringatan.$inferSelect;
+export type DetakWorker = typeof detakWorker.$inferSelect;
 export type Pengguna = typeof pengguna.$inferSelect;
 export type Kota = typeof kota.$inferSelect;
 export type TitikNaik = typeof titikNaik.$inferSelect;

@@ -18,6 +18,7 @@ export const metadata: Metadata = { title: "Pilih kursi" };
 
 function alasanTutup(r: RincianRuas): string {
   if (r.ruas.statusPerjalanan === "dibatalkan") return "Perjalanan ini dibatalkan. Pilih keberangkatan lain.";
+  if (r.hanyaLoket) return "Keberangkatan ini tidak dijual di web. Tiket bisa dibeli di loket.";
   if (!r.jual.bisa) {
     if (r.jual.alasan === "sudah_berangkat") return "Bus sudah berangkat dari kota naik. Pilih keberangkatan lain.";
     if (r.jual.alasan === "tutup_web") return "Penjualan di web untuk keberangkatan ini sudah ditutup. Tiket masih bisa dibeli di loket selama kursi tersedia.";

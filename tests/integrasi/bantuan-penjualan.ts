@@ -21,7 +21,7 @@ let urut = 0;
 export async function kosongkanPenjualan(): Promise<void> {
   await db.execute(sql`
     TRUNCATE TABLE
-      pindai, penugasan_kru, setoran_kas, rekonsiliasi_harian,
+      peringatan, detak_worker, pindai, penugasan_kru, setoran_kas, rekonsiliasi_harian,
       pengiriman, refund, notifikasi_pembayaran, pembayaran, peristiwa_pesanan, tiket, pesanan,
       gateway_tiruan, pesan_tiruan, batas_laju, perjalanan_kota, perjalanan, jadwal_bus, jadwal, masa_jual_khusus
     RESTART IDENTITY CASCADE

@@ -1,4 +1,4 @@
-import { CalendarClock, Plus, RotateCcw, SearchX, Trash2 } from "lucide-react";
+import { CalendarClock, Globe, GlobeLock, Plus, RotateCcw, SearchX, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -15,7 +15,7 @@ import { formatJamTeks, formatTanggal } from "@/lib/waktu";
 import { daftarJadwal, tulisHari } from "@/server/layanan/jadwal";
 import { pilihanRute } from "@/server/layanan/rute";
 import { wajibHalaman } from "@/server/sesi";
-import { aksiAktifkanJadwal, aksiHapusJadwal, aksiRencanaHapusJadwal } from "./aksi";
+import { aksiAktifkanJadwal, aksiAturJualWeb, aksiHapusJadwal, aksiRencanaHapusJadwal } from "./aksi";
 
 export const metadata: Metadata = { title: "Jadwal" };
 
@@ -27,6 +27,17 @@ const STATUS: Saringan = {
     { nilai: "", label: "Semua status" },
     { nilai: "aktif", label: "Aktif" },
     { nilai: "nonaktif", label: "Nonaktif" },
+  ],
+};
+
+const PENJUALAN: Saringan = {
+  jenis: "pilihan",
+  nama: "web",
+  label: "Penjualan",
+  opsi: [
+    { nilai: "", label: "Web dan loket, atau hanya loket" },
+    { nilai: "ya", label: "Dijual di web" },
+    { nilai: "tidak", label: "Hanya loket" },
   ],
 };
 
@@ -55,6 +66,7 @@ async function Filter() {
       saringan={[
         { jenis: "pilihan", nama: "rute", label: "Rute", opsi: [{ nilai: "", label: "Semua rute" }, ...rute.map((r) => ({ nilai: String(r.id), label: r.nama }))] },
         STATUS,
+        PENJUALAN,
       ]}
     />
   );
@@ -63,14 +75,14 @@ async function Filter() {
 async function Daftar({ searchParams }: Pick<PageProps<"/admin/jadwal">, "searchParams">) {
   const aktor = await wajibHalaman("master:lihat", "/admin/jadwal");
   const sp = await searchParams;
-  const saring = { q: satu(sp.q), status: satu(sp.status), rute: satu(sp.rute) };
-  const hasil = await daftarJadwal(aktor, { q: saring.q, status: saring.status, ruteId: idDari(sp.rute), halaman: nomorHalaman(sp.hal) });
+  const saring = { q: satu(sp.q), status: satu(sp.status), rute: satu(sp.rute), web: satu(sp.web) };
+  const hasil = await daftarJadwal(aktor, { q: saring.q, status: saring.status, ruteId: idDari(sp.rute), web: saring.web, halaman: nomorHalaman(sp.hal) });
 
   // Halaman di luar jangkauan (misalnya setelah baris terakhirnya dihapus): ke halaman terakhir yang berisi.
   if (hasil.total > 0 && hasil.baris.length === 0) redirect(alamatDengan("/admin/jadwal", saring, { hal: hasil.jumlahHalaman }));
 
   if (hasil.total === 0) {
-    return saring.q || saring.status || saring.rute ? (
+    return saring.q || saring.status || saring.rute || saring.web ? (
       <Kosong ikon={SearchX} judul="Tidak ada jadwal yang cocok" keterangan="Ubah kata pencarian atau saringan." />
     ) : (
       <Kosong
@@ -110,6 +122,7 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/jadwal">, "search
                   <Masa dari={j.berlakuDari} sampai={j.berlakuSampai} />
                   <span className="md:hidden">{j.perjalananMendatang} perjalanan</span>
                   <span className="sm:hidden">{j.aktif ? "Aktif" : "Nonaktif"}</span>
+                  {j.aktif && <span className="sm:hidden">{j.dijualDiWeb ? "Dijual di web" : "Hanya loket"}</span>}
                 </span>
                 {j.tanpaTarif > 0 && (
                   <Status jenis="waspada" lipat className="mt-1 text-xs">
@@ -136,9 +149,22 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/jadwal">, "search
               </Td>
               <Td className="hidden sm:table-cell">
                 <StatusAktif aktif={j.aktif} />
+                {j.aktif && (
+                  <span data-uji={`jual-web-${j.id}`} className="mt-0.5 block text-xs text-tinta-kedua">
+                    {j.dijualDiWeb ? "Dijual di web" : "Hanya loket"}
+                  </span>
+                )}
               </Td>
               <TdAksi>
                 <TautanUbah href={`/admin/jadwal/${j.id}`} nama={j.nama} />
+                {j.aktif && (
+                  <TombolAksi
+                    label={j.dijualDiWeb ? "Hentikan jual web" : "Jual di web"}
+                    ikon={j.dijualDiWeb ? <GlobeLock size={16} strokeWidth={1.5} aria-hidden /> : <Globe size={16} strokeWidth={1.5} aria-hidden />}
+                    nama={j.nama}
+                    jalankan={aksiAturJualWeb.bind(null, j.id, !j.dijualDiWeb)}
+                  />
+                )}
                 {j.aktif ? (
                   <TombolHapus
                     ikon={<Trash2 size={16} strokeWidth={1.5} aria-hidden />}
@@ -162,7 +188,7 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/jadwal">, "search
 export default function HalamanJadwal({ searchParams }: PageProps<"/admin/jadwal">) {
   return (
     <>
-      <KepalaHalaman judul="Jadwal" keterangan="Jadwal berulang. Perjalanan harian dibuat otomatis dari jam, hari operasi, masa berlaku, dan bus di sini." aksi={<TambahJadwal />} />
+      <KepalaHalaman judul="Jadwal" keterangan="Jadwal berulang. Perjalanan harian dibuat otomatis dari jam, hari operasi, masa berlaku, dan bus di sini. Tiap jadwal bisa dijual di web dan loket, atau di loket saja." aksi={<TambahJadwal />} />
       <Suspense fallback={<KerangkaFilter />}>
         <Filter />
       </Suspense>

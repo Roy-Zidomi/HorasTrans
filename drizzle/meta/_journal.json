@@ -43,6 +43,13 @@
       "when": 1798074210671,
       "tag": "0005_batasan_operasional",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798080164190,
+      "tag": "0006_kesiapan_rilis",
+      "breakpoints": true
     }
   ]
 }

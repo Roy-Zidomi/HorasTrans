@@ -41,7 +41,7 @@ export type PilihanLoket = { kota: KotaPilihan[]; pasangan: [number, number][]; 
 /** Kota dan pasangan asal-tujuan untuk form loket. Kota tugas petugas menjadi kota asal bawaan. */
 export async function pilihanLoket(aktor: AktorMungkin): Promise<PilihanLoket> {
   wajibIzin(aktor, "loket:jual");
-  return { ...(await pilihanPencarian()), kotaTugasId: aktor.kotaTugasId };
+  return { ...(await pilihanPencarian({ kanal: "loket" })), kotaTugasId: aktor.kotaTugasId };
 }
 
 /** Keberangkatan yang masih bisa dijual di loket: sampai bus meninggalkan kota naik. */

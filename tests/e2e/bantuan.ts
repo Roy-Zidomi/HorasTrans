@@ -33,7 +33,7 @@ export async function hitung(teks: string, param: (string | number)[] = []): Pro
  * sendiri maupun bersama tes lain.
  */
 export async function kosongkanPenjualan(): Promise<void> {
-  await kueri("TRUNCATE pesanan, tiket, pembayaran, refund, pengiriman, peristiwa_pesanan, notifikasi_pembayaran, pindai, penugasan_kru, setoran_kas, rekonsiliasi_harian, gateway_tiruan, pesan_tiruan");
+  await kueri("TRUNCATE pesanan, tiket, pembayaran, refund, pengiriman, peristiwa_pesanan, notifikasi_pembayaran, pindai, penugasan_kru, setoran_kas, rekonsiliasi_harian, gateway_tiruan, pesan_tiruan, peringatan, detak_worker");
 }
 
 /** Tanggal pertama dan terakhir bulan depan (WIB): "jadwal satu bulan" berarti satu bulan kalender penuh. */

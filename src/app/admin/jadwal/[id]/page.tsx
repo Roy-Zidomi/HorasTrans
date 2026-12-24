@@ -1,4 +1,4 @@
-import { RotateCcw, Trash2 } from "lucide-react";
+import { Globe, GlobeLock, RotateCcw, Trash2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,7 +13,7 @@ import { pilihanBus } from "@/server/layanan/armada";
 import { ambilJadwal } from "@/server/layanan/jadwal";
 import { pilihanRute } from "@/server/layanan/rute";
 import { wajibHalaman } from "@/server/sesi";
-import { aksiAktifkanJadwal, aksiHapusJadwal, aksiRencanaHapusJadwal } from "../aksi";
+import { aksiAktifkanJadwal, aksiAturJualWeb, aksiHapusJadwal, aksiRencanaHapusJadwal } from "../aksi";
 import { FormJadwal } from "../form-jadwal";
 
 export const metadata: Metadata = { title: "Ubah jadwal" };
@@ -73,6 +73,25 @@ async function Isi({ params }: Pick<PageProps<"/admin/jadwal/[id]">, "params">) 
         <Catatan jenis="waspada" judul="Jadwal ini nonaktif">
           Tidak ada perjalanan baru yang dibuat. Aktifkan lagi untuk melanjutkannya.
         </Catatan>
+      )}
+      {jadwal.aktif && (
+        <div className="flex flex-col gap-3 rounded-kartu border border-garis bg-timbul p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="font-medium text-tinta">{jadwal.dijualDiWeb ? "Dijual di web dan loket" : "Hanya dijual di loket"}</p>
+            <p className="text-sm text-tinta-kedua">
+              {jadwal.dijualDiWeb
+                ? "Keberangkatan jadwal ini muncul di pencarian web dan bisa dipesan penumpang."
+                : "Keberangkatan jadwal ini tidak muncul di pencarian web. Pesanan web yang sudah ada tetap berlaku."}
+            </p>
+          </div>
+          <TombolAksi
+            label={jadwal.dijualDiWeb ? "Hentikan penjualan web" : "Jual di web"}
+            varian="kedua"
+            ukuran="sedang"
+            ikon={jadwal.dijualDiWeb ? <GlobeLock size={16} strokeWidth={1.5} aria-hidden /> : <Globe size={16} strokeWidth={1.5} aria-hidden />}
+            jalankan={aksiAturJualWeb.bind(null, jadwal.id, !jadwal.dijualDiWeb)}
+          />
+        </div>
       )}
       {rincian.tiketAktif > 0 && (
         <Catatan jenis="waspada" judul={`${rincian.tiketAktif} tiket aktif di jadwal ini`}>

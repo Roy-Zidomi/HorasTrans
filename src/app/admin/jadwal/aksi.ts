@@ -1,7 +1,7 @@
 "use server";
 
 import { jalankanAksi } from "@/server/aksi";
-import { aktifkanJadwal, hapusJadwal, pratinjauJadwal, rencanaHapusJadwal, simpanJadwal } from "@/server/layanan/jadwal";
+import { aktifkanJadwal, aturJualWeb, hapusJadwal, pratinjauJadwal, rencanaHapusJadwal, simpanJadwal } from "@/server/layanan/jadwal";
 import { sebagaiId } from "@/server/validasi";
 
 export async function aksiSimpanJadwal(masukan: unknown) {
@@ -23,4 +23,9 @@ export async function aksiHapusJadwal(id: number) {
 
 export async function aksiAktifkanJadwal(id: number) {
   return jalankanAksi((aktor) => aktifkanJadwal(aktor, sebagaiId(id)));
+}
+
+/** Membuka atau menghentikan penjualan web satu jadwal; loket tidak terpengaruh. */
+export async function aksiAturJualWeb(id: number, dijual: boolean) {
+  return jalankanAksi((aktor) => aturJualWeb(aktor, sebagaiId(id), dijual === true));
 }

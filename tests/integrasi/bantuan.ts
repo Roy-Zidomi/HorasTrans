@@ -24,7 +24,7 @@ import { tambahMenit, wibKeUtc } from "@/lib/waktu";
 export async function kosongkan(): Promise<void> {
   await db.execute(sql`
     TRUNCATE TABLE
-      pindai, penugasan_kru, setoran_kas, rekonsiliasi_harian,
+      peringatan, detak_worker, pindai, penugasan_kru, setoran_kas, rekonsiliasi_harian,
       pengiriman, refund, notifikasi_pembayaran, pembayaran, peristiwa_pesanan, tiket, pesanan,
       gateway_tiruan, pesan_tiruan,
       perjalanan_kota, perjalanan, jadwal_bus, jadwal, tarif, masa_jual_khusus,
