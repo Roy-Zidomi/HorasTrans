@@ -83,23 +83,41 @@ Migrasi `drizzle/0002_penjualan_web.sql` (dari skema) dan `drizzle/0003_batasan_
 
 Pesanan yang dibatalkan sebelum dibayar tetapi ternyata menerima dana diperlakukan sama dengan pesanan kedaluwarsa. Pembayaran kedua untuk pesanan yang sudah terbit tidak mengubah statusnya; dana kedua dicatat sebagai refund 100% (`bayar_ganda`). Setelah bus berangkat dari kota naik, pesanan tidak bisa dibatalkan lagi.
 
-### Rencana Tahap 3 (belum dibuat)
+### Sudah dibuat di Tahap 3
 
-| Tabel | Isi utama | Catatan |
+Migrasi `drizzle/0004_operasional.sql` (dari skema) dan `drizzle/0005_batasan_operasional.sql` (ditulis tangan).
+
+| Tabel | Isi utama | Batasan penting |
 | --- | --- | --- |
-| `tiket` (ditambah kolom) | status naik, waktu pindai | "Naik bus" dan "Tidak hadir" |
-| `pindai` | tiket, kru, waktu, hasil, alasan tolak | Manifes dan pindai QR |
-| `pesanan`, `pembayaran` (dipakai loket) | kanal `loket`, metode `tunai`, petugas pencatat | Konfirmasi dari petugas yang mencatat uang tunai (Aturan 3) |
+| `pesanan` (ditambah kolom) | kanal `loket`, petugas pencatat; email boleh kosong untuk loket | Pesanan web wajib beremail (`pesanan_web_beremail`); pesanan loket wajib punya petugas (`pesanan_loket_berpetugas`) |
+| `pembayaran` (ditambah kolom) | penyedia `loket`, metode `tunai`, petugas, sumber konfirmasi `loket` | Tunai hanya lewat loket dan wajib punya petugas (`pembayaran_tunai_loket`), jadi konfirmasi tunai selalu berasal dari petugas (Aturan 3) |
+| `tiket` (ditambah kolom) | status naik (`belum`, `naik`, `tidak_hadir`), waktu naik | **Trigger** `tiket_naik_hanya_terjual`: hanya tiket terjual yang bisa ditandai naik, lewat jalur kode mana pun |
+| `perjalanan` (ditambah kolom) | `bus_manual`: bus dipilih admin lewat ganti bus | Rotasi jadwal tidak menimpa bus yang dipilih tangan |
+| `penugasan_kru` | perjalanan, akun kru | **Trigger** `penugasan_kru_hanya_kru`: hanya akun berperan kru |
+| `pindai` | perjalanan, tiket (kosong bila QR tidak dikenal), kru, cara (`qr`, `manual`), hasil (`naik`, `ditolak`, `tidak_hadir`, `batal_tanda`), alasan tolak, waktu | Yang ditolak wajib beralasan; **trigger** `pindai_hanya_tambah` |
+| `refund` (ditambah kolom) | tiket (untuk refund satu tiket), saluran (`transfer_bank`, `tunai`, `gateway`), nomor bukti, catatan, pemroses, waktu selesai | Satu refund otomatis per pembayaran dan alasan (`refund_otomatis_unik`); **trigger** `refund_tidak_melebihi_pembayaran` (jumlah semua refund atas satu pembayaran) dan `refund_selesai_tetap`; selesai wajib punya saluran dan waktu |
+| `pengiriman` (ditambah kolom) | jenis isi: e-tiket, atau pemberitahuan ganti bus, kursi pengganti, pembatalan perjalanan, refund tiket, refund terkirim; bahan isinya tanpa data pribadi | Antrean dan jalur cadangan SMS yang sama dengan e-tiket |
+| `setoran_kas` | petugas, tanggal penjualan (WIB), nilai, catatan, pencatat | Nilai lebih dari nol |
+| `rekonsiliasi_harian` | satu baris per hari yang ditutup: selisih gateway, selisih kas, penjelasan, ringkasan angka, penutup | Selisih bukan nol wajib punya penjelasan minimal 10 karakter (`rekonsiliasi_selisih_dijelaskan`) |
+
+**Status naik.** "Naik bus" dan "Tidak hadir" dari diagram PRD adalah keadaan tiap tiket (`status_naik`), bukan status pesanan: dalam satu pesanan, satu penumpang bisa naik dan yang lain tidak datang.
+
+| Dari | Ke | Pemicu |
+| --- | --- | --- |
+| (belum ada) | `terbit` | Loket: petugas mencatat uang tunai; pesanan, pembayaran, dan tiket ditulis dalam satu transaksi |
+| `terbit` | `refund` | Perjalanan dibatalkan PO, atau tiket terakhir pesanan itu direfund karena kursinya tidak ada di bus pengganti: 100% |
+| `menunggu_bayar` | `dibatalkan` | Perjalanannya dibatalkan PO, atau kursinya tidak ada di bus pengganti |
 
 ## 2. Struktur folder
 
 ```
-docs/                 PRD, rancangan, keputusan, hasil uji beban
+docs/                 PRD, rancangan, keputusan, hasil uji beban dan simulasi satu hari
   rujukan/midtrans.md   ringkasan dokumentasi resmi yang dipakai adapter
-drizzle/              migrasi SQL (0000 dan 0002 dari skema, 0001 dan 0003 ditulis tangan)
+drizzle/              migrasi SQL (0000, 0002, 0004 dari skema; 0001, 0003, 0005 ditulis tangan)
 scripts/
   siapkan.mjs           membuat atau melengkapi .env dengan rahasia acak
   uji-beban.ts          uji beban 500 pengguna lewat HTTP (gerbang Tahap 2)
+  simulasi-hari.mjs     simulasi satu hari penuh dengan laporan (gerbang Tahap 3)
 src/
   app/                halaman dan endpoint (App Router)
     (penumpang)/        alur penjualan web: satu kerangka, satu kepala halaman
@@ -113,12 +131,16 @@ src/
       pesanan-saya/       daftar pesanan akun
       tiruan/             simulator gateway dan kotak keluar pesan (hanya adapter tiruan)
     t/[token]/          tautan tiket dari pesan
-    staf/               masuk staf, verifikasi dua langkah, area staf, tanpa akses
+    staf/               masuk staf, verifikasi dua langkah, pengalihan per peran, tanpa akses
+    loket/              cari jadwal, jual tunai, cetak tiket, penjualan saya (O-03)
+    kru/                perjalanan saya, manifes, pindai QR, unduh CSV (O-04)
+    keuangan/           rekonsiliasi harian, refund, transaksi (O-07)
     admin/              panel admin: satu folder per data
       <data>/page.tsx     daftar (pencarian, saringan, halaman)
       <data>/baru/        form tambah
       <data>/[id]/        form ubah
       <data>/aksi.ts      server action: pembungkus tipis ke layanan
+      perjalanan/[id]/    operasional satu perjalanan: kru, ganti bus, kursi pengganti, batalkan (O-05)
     api/auth/           Auth.js
     api/sehat/          pemeriksaan kesehatan
     api/webhook/pembayaran/[penyedia]/   notifikasi gateway
@@ -138,11 +160,17 @@ src/
       pencarian.ts, ruas.ts       jadwal, sisa kursi, dan denah per ruas
       pesanan.ts, akses.ts        buat, buka, dan batalkan pesanan; penjaga akses pesanan
       pembayaran.ts               mulai bayar, webhook, cek status, penerbitan tiket
-      pengiriman.ts               antrean e-tiket dan cadangan SMS
+      pengiriman.ts               antrean e-tiket, pemberitahuan, dan cadangan SMS
+      loket.ts                    penjualan tunai dan daftar penjualan petugas
+      manifes.ts                  perjalanan kru, manifes, CSV, pindai, tanda naik
+      operasi.ts                  penugasan kru, ganti bus, kursi pengganti, batalkan perjalanan
+      keuangan.ts                 transaksi, refund, setoran kas, rekonsiliasi, tutup hari
   komponen/
     ui/                 tombol, isian, tabel, dialog, saringan, pemberitahuan
     merek/              logo, garis rute
     admin/              navigasi, penjaga, keluar
+    staf/               kerangka bertab, menu per peran, pilih tanggal, tombol cetak
+    loket/, kru/, keuangan/   form jual, pemindai, tanda naik, setoran, aksi refund
     penumpang/          form pencarian, denah kursi, form pesanan, pembayaran, hitung mundur
   lib/                waktu WIB, rupiah, rentang tanggal, galat, daftar; aturan jual, refund, alamat alur
   worker/             proses worker pekerjaan berkala
@@ -211,11 +239,37 @@ Aturan lapisan: halaman dan server action tidak pernah menyentuh basis data atau
 | `GET /t/[token]` | Tautan tiket |
 | Server action | Buat pesanan, mulai bayar, periksa pembayaran, kirim ulang, batalkan, buka pesanan tamu, masuk, daftar, masuk dengan Google, keluar, dan tindakan simulator. Semuanya memvalidasi ulang di server. Tidak satu pun menerima "sudah dibayar" dari peramban: "periksa pembayaran" membuat server bertanya ke gateway. Pencarian bukan server action; isinya ada di alamat halaman |
 
+### Tahap 3 (sudah dibuat)
+
+Tiap halaman memanggil penjaga izinnya sendiri di server; tanpa sesi dialihkan ke `/staf/masuk`, dengan peran lain ke `/staf/tanpa-akses`.
+
+| Alamat | Isi | Izin |
+| --- | --- | --- |
+| `/staf` | Mengalihkan tiap peran ke layarnya: admin, loket, kru, atau keuangan | Staf yang masuk |
+| `/loket` | O-03: cari jadwal menurut asal, tujuan, dan tanggal; kota tugas petugas menjadi asal bawaan | `loket:jual` |
+| `/loket/jual/[perjalananId]` | O-03: denah kursi untuk ruas itu, data pembeli dan penumpang, uang diterima dan kembalian, lalu tiket terbit | `loket:jual` |
+| `/loket/pesanan/[kode]` | O-03: lembar tiket per penumpang dengan QR, untuk dicetak | `loket:jual`; petugas hanya untuk penjualannya sendiri |
+| `/loket/penjualan` | Penjualan petugas itu per hari dan jumlah tunainya | `loket:jual` |
+| `/kru` | O-04: perjalanan yang ditugaskan kepada kru itu | `manifes:lihat` |
+| `/kru/perjalanan/[id]` | O-04: manifes, penumpang naik dan turun di tiap kota, tanda naik atau tidak hadir, cetak | `manifes:lihat`; kru hanya untuk perjalanan yang ditugaskan |
+| `/kru/perjalanan/[id]/pindai` | O-04: pindai QR dengan kamera atau isi kode; hasil diterima atau ditolak dengan alasan | `tiket:pindai` |
+| `/admin/perjalanan/[id]` | O-05: kru, ganti bus, penumpang yang belum mendapat kursi (kursi pengganti atau refund), batalkan perjalanan | `perjalanan:kelola` |
+| `/keuangan` | O-07: rekonsiliasi satu hari dari sisi gateway, kas loket, dan sistem; setoran kas; tutup dan buka hari | `keuangan:kelola` |
+| `/keuangan/refund` | O-07: refund yang menunggu; catat terkirim atau gagal | `keuangan:kelola` |
+| `/keuangan/transaksi` | O-07: pembayaran lunas per hari, semua, lewat gateway, atau tunai | `keuangan:kelola` |
+
+| Endpoint | Kegunaan |
+| --- | --- |
+| `GET /kru/perjalanan/[id]/unduh` | Manifes CSV. 401 tanpa sesi, 404 untuk perjalanan yang tidak ditugaskan |
+| Server action | Jual di loket, pindai tiket, tandai penumpang, atur kru, ganti bus, pindah kursi, refund tiket, batalkan perjalanan, selesaikan atau gagalkan refund, catat atau hapus setoran, tutup atau buka hari. Semuanya memeriksa izin dan memvalidasi ulang di server |
+
+Halaman pesanan penumpang (`/pesanan/[kode]`) kini memberi tahu bila bus diganti dan kursinya belum ditetapkan.
+
 ### Rencana tahap berikutnya
 
 | Tahap | Halaman | Endpoint |
 | --- | --- | --- |
-| 3 Operasional | Layar loket, manifes, pindai QR, ganti bus dan batalkan perjalanan, refund, rekonsiliasi, ekspor manifes | Sinkron pindai tanpa sinyal |
+| 4 | Pindai tanpa sinyal (O-06), pengingat keberangkatan (P-10) | Sinkron pindai tanpa sinyal |
 
 ## 4. Pertentangan dan celah di PRD
 
@@ -227,23 +281,23 @@ Tidak ditemukan pertentangan langsung. Jam, waktu tempuh, singgah, tarif, peran,
 
 ### Celah yang perlu keputusan Anda
 
-Butir bertanda **(aturan bisnis)** menyentuh aturan bisnis. Dipilih jalan yang paling aman dan paling mudah diubah; mohon dikonfirmasi. Butir 1 sampai 16 dari Tahap 1, butir 17 ke atas dari Tahap 2. Belum ada satu pun yang dikonfirmasi pemilik proyek.
+Butir bertanda **(aturan bisnis)** menyentuh aturan bisnis. Dipilih jalan yang paling aman dan paling mudah diubah; mohon dikonfirmasi. Butir 1 sampai 16 dari Tahap 1, butir 17 sampai 31 dari Tahap 2, butir 32 ke atas dari Tahap 3. Belum ada satu pun yang dikonfirmasi pemilik proyek.
 
 1. **(aturan bisnis) Rotasi bus.** PRD menulis satu "bus" per jadwal. Dengan lama perjalanan 8 jam 45 menit, bus yang berangkat dari Kualanamu hari ini berada di Dolok Sanggul besok. Satu bus per jadwal berarti bus harus berpindah tempat sendiri. Jadwal karena itu menerima beberapa bus yang bergilir tiap hari, dan seed membagi enam bus menjadi tiga pasang yang bertukar arah tiap hari. Pola rotasi PO yang sebenarnya perlu dikonfirmasi.
 2. **(aturan bisnis) Tarif bertanggal yang tumpang tindih.** PRD menyebut tarif "per tanggal" tetapi tidak menyebut mana yang berlaku bila dua tarif mencakup tanggal yang sama. Dipilih: tarif dengan tanggal mulai paling baru yang berlaku (tarif khusus menimpa tarif dasar).
 3. **(aturan bisnis) Tanggal acuan tarif dan masa jual.** Pada jadwal Malam, bus berangkat dari Sidikalang pukul 03.15 hari berikutnya. Tarif dan masa jual dihitung dari tanggal perjalanan (kota pertama) atau dari tanggal berangkat di kota naik? **Dipilih di Tahap 2: tanggal berangkat di kota naik penumpang (WIB)**, untuk pencarian, tarif, masa jual, dan tutup penjualan. Alasannya: itu tanggal yang dicari dan dialami penumpang, dan PRD memakai acuan yang sama untuk tutup penjualan dan refund. Akibatnya, penumpang yang mencari Sidikalang ke Dolok Sanggul untuk tanggal 5 menemukan bus Malam yang meninggalkan Kualanamu tanggal 4.
 4. **(aturan bisnis) Masa jual khusus Kualanamu ke Medan.** PRD menyebut pasangannya tanpa arah. Seed mengisinya untuk kedua arah (1 hari).
 5. **(aturan bisnis) Jatah kursi per ruas.** Bagian Risiko menyebut "admin bisa membatasi jatah kursi ruas lain", tetapi tidak ada di kebutuhan fungsional, aturan layanan, atau panel admin. Belum dibuat.
-6. **Mengubah jadwal yang sudah bertiket.** PRD: penumpang diberi tahu dan boleh refund penuh. Pengirim pesan sudah ada sejak Tahap 2, tetapi pemberitahuan perubahan jadwal dan refund penuhnya belum dibuat (bagian dari ganti bus dan pembatalan perjalanan, O-05, Tahap 3). Sampai itu ada, perjalanan yang sudah punya tiket aktif tidak diubah oleh perubahan jadwal atau rute; admin melihat jumlahnya sebelum dan sesudah menyimpan.
-7. **Menghapus jadwal yang sudah bertiket.** PRD: perjalanan harus dibatalkan lebih dulu. Pembatalan perjalanan (O-05) ada di Tahap 3, jadi di Tahap 1 jadwal bertiket hanya bisa ditolak dengan penjelasan.
+6. **Mengubah jadwal yang sudah bertiket.** PRD: penumpang diberi tahu dan boleh refund penuh. Sejak Tahap 3, ganti bus dan pembatalan perjalanan memberi tahu penumpang dan merefund penuh (O-05). Perubahan jam pada jadwal belum disambungkan ke sana: perjalanan yang sudah punya tiket aktif tetap tidak diubah oleh perubahan jadwal atau rute; admin melihat jumlahnya sebelum dan sesudah menyimpan, dan bisa membatalkan perjalanan itu satu per satu.
+7. **Menghapus jadwal yang sudah bertiket.** PRD: perjalanan harus dibatalkan lebih dulu. Sejak Tahap 3 perjalanan bisa dibatalkan dari halaman operasionalnya (O-05); jadwal bertiket tetap ditolak dihapus sampai perjalanannya dibatalkan.
 8. **Titik naik pindah.** PRD: penumpang diberi tahu. Perpindahan dicatat di log audit; pemberitahuan ke penumpang belum dibuat. Sejak Tahap 2, titik naik yang sudah tercatat di pesanan dinonaktifkan, bukan dihapus (Aturan 12). **(aturan bisnis)** Menonaktifkannya diizinkan walaupun masih ada pesanan mendatang yang memakainya: admin diperingatkan jumlahnya sebelum menyetujui, dan e-tiket lama tetap menampilkan titik itu.
 9. **(aturan bisnis) Menonaktifkan kota di rute aktif.** PRD tidak mengaturnya. Dipilih: boleh bila tidak ada tiket aktif yang naik atau turun di kota itu; bus tetap lewat, tetapi kota tidak bisa dipilih penumpang.
 10. **(aturan bisnis) Nama dan email akun staf.** PRD: yang bisa diubah hanya peran dan status aktif. Diikuti apa adanya, sehingga salah ketik nama berarti membuat akun baru. Mudah dibuka bila diinginkan.
 11. **Metode verifikasi dua langkah.** PRD tidak menyebut metodenya. Dipilih kode dari aplikasi autentikator (TOTP) ditambah kode pemulihan, karena tidak bergantung pada pihak ketiga.
-12. **Petugas loket dan agen.** PRD menggabungkannya menjadi satu peran. Apakah agen dari luar PO mendapat akses yang sama, dan kota tugas apa yang dipakai agen, perlu dijawab sebelum layar loket dibuat (Tahap 3).
+12. **Petugas loket dan agen.** PRD menggabungkannya menjadi satu peran. **Dipilih di Tahap 3:** agen memakai peran dan layar yang sama dengan petugas loket, dan kota tugas hanya menjadi kota asal bawaan di pencarian, bukan pembatas (lihat butir 32).
 13. **Kelas bus.** Tarif "per kelas" dan bus "punya kelas", tetapi kelas tidak punya baris sendiri di tabel "Panel admin". Dibuat sebagai data kecil di menu Armada.
 14. **Status pesanan.** Diagram memuat delapan status, termasuk "Pilih kursi" yang terjadi sebelum pesanan dibuat. **Dipilih di Tahap 2:** "Pilih kursi" bukan status tersimpan; pesanan baru ada saat kursi dikunci. Lima status disimpan di pesanan, dan "Naik bus" serta "Tidak hadir" menjadi keadaan tiap tiket di Tahap 3. Lihat tabel perpindahan status di bagian 1.
-15. **Batas penjualan loket.** "Sampai bus meninggalkan kota itu": menurut jam jadwal atau jam berangkat sebenarnya yang dicatat kru? Tahap 3.
+15. **Batas penjualan loket.** "Sampai bus meninggalkan kota itu": menurut jam jadwal atau jam berangkat sebenarnya yang dicatat kru? **Dipilih di Tahap 3: jam jadwal di kota naik** (lihat butir 33); jam berangkat sebenarnya tidak dicatat.
 16. **Pertanyaan terbuka PRD** (jam dan tarif lapangan, titik naik dan izin bandara, jumlah penumpang, persen refund, biaya gateway, isi manifes, ukuran tim) belum terjawab. Semua nilainya bisa diubah admin tanpa rilis kode.
 
 Dari Tahap 2:
@@ -255,7 +309,7 @@ Dari Tahap 2:
 21. **(aturan bisnis) Batal setelah bus berangkat.** PRD menyamakan "kurang dari 24 jam" dengan "tidak hadir" (0%). Dipilih: setelah bus berangkat dari kota naik, pesanan tidak bisa dibatalkan lagi; penandaan tidak hadir menyusul di Tahap 3.
 22. **(aturan bisnis) Pesanan belum dibayar yang dibatalkan, lalu dananya masuk.** Diperlakukan seperti dana terlambat (Aturan 5): kursi dicoba dikunci lagi, tiket terbit bila berhasil, refund 100% bila tidak. Pilihan lain adalah selalu refund.
 23. **(aturan bisnis) Dana terlambat untuk bus yang sudah berangkat atau dibatalkan.** Tiket tidak diterbitkan walaupun kursinya kosong; dananya ditandai refund 100%.
-24. **Kontak layanan pelanggan.** PRD: tamu memperbaiki salah email atau nomor lewat layanan pelanggan. Nomor atau alamatnya tidak ada di PRD, jadi halaman e-tiket baru menyebut jalannya tanpa kontak. Alat staf untuk mengganti kontak pesanan belum ada (Tahap 3).
+24. **Kontak layanan pelanggan.** PRD: tamu memperbaiki salah email atau nomor lewat layanan pelanggan. Nomor atau alamatnya tidak ada di PRD, jadi halaman e-tiket baru menyebut jalannya tanpa kontak. Alat staf untuk mengganti kontak pesanan belum ada; tidak termasuk O-03, O-04, O-05, atau O-07.
 25. **Atur ulang kata sandi penumpang.** Tidak ada di PRD dan belum dibuat. Penumpang yang lupa sandi masih bisa membuka pesanannya sebagai tamu lewat cek pesanan. Email pendaftar juga belum diverifikasi.
 26. **Pesanan tamu dan akun.** Pesanan yang dibuat sebagai tamu tidak otomatis masuk ke "Pesanan saya" bila orang itu kemudian mendaftar dengan email yang sama, karena email pendaftar belum diverifikasi.
 27. **Pemberitahuan selain e-tiket.** Yang dikirim baru e-tiket (otomatis dan kirim ulang). Pesan untuk pembatalan, refund, dan kunci yang habis belum ada; PRD hanya mewajibkan e-tiket (P-07) dan pengingat (P-10, di luar Tahap 2).
@@ -264,10 +318,30 @@ Dari Tahap 2:
 30. **Lama akses tamu.** Setelah membuktikan kode booking dan kontak, tamu bisa membuka pesanan itu 24 jam di peramban yang sama. Percobaan cek pesanan dibatasi 5 per kode booking dan 10 per alamat IP tiap 15 menit; kirim ulang tiket 3 kali per 15 menit. Semua angka ini usulan.
 31. **Target kecepatan dan kapasitas.** Pencarian di bawah 2 detik diukur dengan jaringan 4G tiruan di mesin pengembang, belum di jaringan seluler dan server sungguhan. Uji 500 pengguna membuktikan nol kursi ganda; waktu jawab saat serbuan serentak pada satu proses aplikasi 4,6 sampai 7,3 detik (lihat [UJI-BEBAN.md](UJI-BEBAN.md)). PRD tidak memberi target waktu jawab untuk keadaan itu.
 
+Dari Tahap 3:
+
+32. **(aturan bisnis) Agen dan kota tugas.** Agen memakai peran `loket` yang sama dengan petugas PO, bisa menjual dari kota mana pun, dan kota tugasnya hanya mengisi kota asal bawaan. Komisi agen ada di kolom "Ditunda". Bila agen harus dibatasi ke kotanya sendiri, itu satu pemeriksaan di layanan loket.
+33. **(aturan bisnis) Batas jual loket.** Loket mengabaikan tutup penjualan web (60 menit) dan menjual sampai jam berangkat jadwal di kota naik; masa jual (30 hari, Kualanamu ke Medan 1 hari) tetap berlaku. Satu penjualan maksimal 4 kursi dan tanpa biaya layanan.
+34. **(aturan bisnis) Pembeli di loket.** Nama dan nomor WhatsApp pembeli wajib, email boleh kosong (Aturan 8 mewajibkan email dan telepon untuk tamu web). Tiket loket dikirim ke WhatsApp dan bisa dicetak. Layar loket tidak punya pembatalan: PRD tidak mengatur siapa yang membatalkan tiket tunai dan bagaimana uangnya kembali.
+35. **(aturan bisnis) Bus pengganti harus sekelas.** Bus dari kelas lain ditolak, supaya harga yang sudah dibayar tetap sesuai. Bila penurunan atau kenaikan kelas diizinkan, selisih harganya perlu aturan.
+36. **(aturan bisnis) Pesanan belum dibayar saat bus diganti.** Bila kursinya tidak ada di bus pengganti, pesanan itu dibatalkan dan pemesannya diberi tahu. Pilihan lain: membiarkannya sampai kunci 15 menitnya habis.
+37. **(aturan bisnis) Refund satu tiket oleh PO.** Penumpang yang tidak mendapat kursi di bus pengganti bisa direfund 100% untuk tiketnya saja; penumpang lain pada pesanan itu tetap berangkat. Ini berbeda dari pembatalan oleh penumpang, yang selalu seluruh pesanan (butir 20).
+38. **(aturan bisnis) Batal di tengah perjalanan.** Perjalanan bisa dibatalkan sampai tiba di kota terakhir, dan semua pesanan lunasnya direfund 100%, termasuk penumpang yang sudah naik atau sudah turun. PRD hanya menulis "dibatalkan PO 100%"; bila bus mogok di tengah jalan seharusnya dihitung sebagian, aturannya perlu ditulis.
+39. **(aturan bisnis) Tidak hadir.** Kru menandainya dengan tangan; tidak ada penandaan otomatis setelah bus berangkat, dan tidak ada refund (PRD: 0%). Tanda itu bisa dikembalikan ke "belum" selama pemindaian masih dibuka.
+40. **(aturan bisnis) Jendela pindai.** Dibuka 6 jam sebelum berangkat sampai 12 jam setelah tiba. Di luar itu QR ditolak dengan penjelasan jamnya.
+41. **(aturan bisnis) Isi manifes untuk kru.** Nama, kursi, kode booking, kota dan titik naik, kota turun, status naik. Nomor telepon hanya untuk admin; email tidak ditampilkan. PRD menaruh "isi manifes" di pertanyaan terbuka.
+42. **(aturan bisnis) Pengiriman dana refund.** Keuangan mengirim dana di luar aplikasi (transfer bank, tunai, atau lewat dasbor gateway) lalu mencatat saluran dan nomor buktinya. Aplikasi tidak meminta atau menyimpan nomor rekening penumpang; Keuangan menghubungi pemesan lewat nomor teleponnya. Refund lewat API gateway menunggu pilihan penyedia (butir 29).
+43. **(aturan bisnis) Arti "cocok" dalam rekonsiliasi.** Gateway: tiap transaksi lunas di sistem ada dan senilai di catatan gateway, dan sebaliknya. Kas: uang tunai tiap petugas sama dengan setoran yang diterima Keuangan untuk tanggal itu. Sistem: uang masuk sama dengan tiket yang masih berlaku ditambah potongan pembatalan ditambah refund. Biaya gateway dan tanggal dana benar-benar cair ke rekening PO belum dihitung, karena angkanya belum ada.
+44. **(aturan bisnis) Tutup hari.** Hanya hari yang sudah lewat; selisih yang tersisa wajib dijelaskan; Keuangan bisa membukanya lagi. Apakah membuka lagi perlu persetujuan orang kedua belum diatur.
+45. **Refund tunai dan kas loket.** Refund tunai untuk tiket loket dicatat sebagai refund terkirim, terpisah dari setoran. Bila uangnya diambil dari laci petugas, setoran petugas itu harus tetap sebesar penjualannya, dan Keuangan yang mengganti uang lacinya. Alur fisik ini perlu disepakati dengan PO.
+46. **Laporan penyelesaian Midtrans.** Rekonsiliasi sisi gateway untuk Midtrans memakai cek status per transaksi (paling banyak 400 per hari), bukan laporan penyelesaian, karena belum ada kunci sandbox untuk membaca dan menguji bentuk laporannya.
+
 ### Temuan teknis yang memengaruhi tahap berikutnya
 
-- **Dua pembeli bersamaan.** Bila dua transaksi menulis ruas yang tumpang tindih pada saat yang benar-benar sama, PostgreSQL menolak salah satunya dengan pelanggaran exclusion constraint (`23P01`) atau, bila keduanya saling menunggu, sebagai kebuntuan (`40P01`) setelah sekitar satu detik. Hasilnya sama: hanya satu tiket tersimpan. Sejak Tahap 2 pembuatan pesanan diurutkan dengan kunci advisory per perjalanan, sehingga kedua galat itu hampir tidak pernah muncul; bila muncul, keduanya diterjemahkan menjadi "kursi baru saja diambil orang lain". Penjualan loket di Tahap 3 harus lewat jalur yang sama.
+- **Dua pembeli bersamaan.** Bila dua transaksi menulis ruas yang tumpang tindih pada saat yang benar-benar sama, PostgreSQL menolak salah satunya dengan pelanggaran exclusion constraint (`23P01`) atau, bila keduanya saling menunggu, sebagai kebuntuan (`40P01`) setelah sekitar satu detik. Hasilnya sama: hanya satu tiket tersimpan. Sejak Tahap 2 pembuatan pesanan diurutkan dengan kunci advisory per perjalanan, sehingga kedua galat itu hampir tidak pernah muncul; bila muncul, keduanya diterjemahkan menjadi "kursi baru saja diambil orang lain". Penjualan loket (Tahap 3) lewat jalur yang sama.
 - **Ruas terbalik.** Kota turun sebelum kota naik sudah ditolak saat PostgreSQL menghitung kolom `ruas` (galat `22000`), sebelum `CHECK` diperiksa.
-- **Tiket terjual tanpa pembayaran lunas ditolak basis data.** Trigger `tiket_terbit_setelah_lunas` berlaku untuk semua jalur, jadi penjualan tunai di loket (Tahap 3) harus mencatat baris pembayaran `tunai` berstatus lunas lebih dulu, lewat pintu yang sama dengan pembayaran web.
-- **Refund baru berupa catatan.** Baris `refund` berstatus `menunggu` belum punya layar pengerjaan; itu O-07 di Tahap 3. Status `dikembalikan` dari gateway baru dicatat di riwayat pesanan.
+- **Tiket terjual tanpa pembayaran lunas ditolak basis data.** Trigger `tiket_terbit_setelah_lunas` berlaku untuk semua jalur, jadi penjualan tunai di loket mencatat baris pembayaran `tunai` berstatus lunas lebih dulu, lewat pintu yang sama dengan pembayaran web (`terbitkanTunai`).
+- **Refund dikerjakan tangan.** Sejak Tahap 3 baris `refund` dikerjakan Keuangan di `/keuangan/refund`, tetapi dananya dikirim di luar aplikasi. Status `dikembalikan` dari gateway masih hanya dicatat di riwayat pesanan.
+- **Pindai memerlukan sinyal.** Tiap pindaian adalah satu permintaan ke server. Pindai tanpa sinyal (O-06) belum dibuat; isian kode manual dan tanda dengan tangan juga memerlukan sambungan.
+- **Kamera memerlukan HTTPS.** Peramban hanya memberi akses kamera di alamat HTTPS atau `localhost`. Mencoba pemindai dari ponsel ke komputer pengembang lewat alamat IP biasa tidak akan menyalakan kamera; isian kode manual tetap bisa dipakai.
 - **Tanpa worker, pesanan yang ditinggalkan tidak berubah status.** Kursinya tetap bisa dibeli orang lain (kunci yang habis dianggap kosong), tetapi status `kedaluwarsa` dan pengulangan kiriman e-tiket bergantung pada worker. Worker harus ikut dipantau saat rilis.
