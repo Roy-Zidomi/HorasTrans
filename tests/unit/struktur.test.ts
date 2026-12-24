@@ -199,6 +199,38 @@ describe("Aturan 3, 9, dan 11 struktur: pesanan hanya dibuka pemiliknya, tiket h
   });
 });
 
+describe("O-06 struktur: halaman pindai tanpa sinyal berdiri sendiri", () => {
+  const milikLuring = semua.filter((f) => /(app|komponen)[\\/]luring[\\/]/.test(f));
+  // Semua yang ikut termuat di /luring: berkasnya sendiri dan komponen kamera yang dipakai bersama.
+  const termuat = [...milikLuring, path.join(AKAR, "komponen/kru/kamera-qr.tsx"), path.join(AKAR, "lib/luring.ts")];
+
+  it("O-06 halaman /luring tidak memakai server action, kode server, navigasi aplikasi, atau kode yang dimuat belakangan", () => {
+    expect(milikLuring.length).toBeGreaterThanOrEqual(3);
+    // Halaman yang dibuka dari simpanan ponsel tidak boleh butuh apa pun dari server untuk tampil:
+    // nomor server action berubah tiap rilis, dan import() serta navigasi aplikasi mengambil berkas baru.
+    const terlarang = /from "@\/(server|db|app)\/|from "next\/(navigation|link|headers|cache)"|\bimport\(|"use server"/;
+    expect(termuat.filter((f) => terlarang.test(readFileSync(f, "utf8"))).map(relatif)).toEqual([]);
+  });
+
+  it("O-06 halaman /luring berada di luar area yang dijaga sesi, dan service worker hanya menyimpan halaman itu dan berkas statis", () => {
+    expect(readFileSync(path.join(AKAR, "proxy.ts"), "utf8")).not.toMatch(/luring/);
+    const pekerja = readFileSync(path.resolve(AKAR, "../public/sw-luring.js"), "utf8");
+    expect(pekerja).toContain('const HALAMAN = "/luring";');
+    expect(pekerja).toContain('const STATIS = "/_next/static/";');
+    // Manifes dan jawaban sinkron tidak pernah masuk simpanan service worker.
+    expect(pekerja).not.toMatch(/\/kru\//);
+    expect(readFileSync(path.join(AKAR, "komponen/luring/pindai-luring.tsx"), "utf8")).toContain('scope: "/luring"');
+  });
+
+  it("O-06 manifes dan sinkron dilayani route handler kru dengan jawaban yang tidak boleh disimpan", () => {
+    const rute = readFileSync(path.join(AKAR, "app/kru/perjalanan/[id]/luring/route.ts"), "utf8");
+    expect(rute).toContain("paketLuring(await ambilAktor(), id)");
+    expect(rute).toContain("sinkronLuring(await ambilAktor(), { perjalananId: id, pindaian })");
+    expect(rute).toContain('"Cache-Control": "private, no-store"');
+    expect(rute).toContain("asalSama(permintaan)");
+  });
+});
+
 describe("tes peramban: galat di peramban menggagalkan tes", () => {
   it("setiap berkas tes peramban memakai `test` yang dijaga dari tests/e2e/uji.ts", () => {
     const folder = path.resolve(import.meta.dirname, "../e2e");

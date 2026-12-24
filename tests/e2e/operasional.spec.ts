@@ -407,6 +407,172 @@ test.describe("O-04 kru", () => {
   });
 });
 
+test.describe("O-06 pindai tanpa sinyal", () => {
+  test("O-06: manifes tersimpan di ponsel kru; tanpa sinyal halaman tetap terbuka dan memindai, lalu pindaian terkirim saat tersambung", async ({ browser }) => {
+    test.setTimeout(180_000);
+    const [tiket1A] = await kueri<{ token: string }>("SELECT token_qr AS token FROM tiket WHERE perjalanan_id = $1 AND nomor_kursi = '1A' AND status = 'terjual'", [idA]);
+    const [tiket2A] = await kueri<{ id: string; token: string }>("SELECT id, token_qr AS token FROM tiket WHERE perjalanan_id = $1 AND nomor_kursi = '2A' AND status = 'terjual'", [idA]);
+    const statusNaik = async () => (await kueri<{ s: string }>("SELECT status_naik AS s FROM tiket WHERE id = $1", [tiket2A!.id]))[0]!.s;
+    const dariPonsel = () => kueri<{ hasil: string; alasan: string | null }>("SELECT hasil, alasan FROM pindai WHERE perjalanan_id = $1 AND id_klien IS NOT NULL AND disinkronkan_pada IS NOT NULL ORDER BY waktu, id", [idA]);
+    expect(await statusNaik()).toBe("belum");
+
+    const { konteks, page } = await sebagai(browser, "kru");
+    const antrean = page.getByTestId("antrean-luring");
+    const hasil = page.getByTestId("hasil-pindai");
+    const baris2A = page.getByTestId("penumpang-luring").filter({ hasText: PEMBELI.a2.penumpang });
+    const periksaKode = async (token: string) => {
+      const kolom = isian(page, "Isi kode QR");
+      await tungguHidup(kolom);
+      await kolom.fill(token);
+      await page.getByRole("button", { name: "Periksa kode" }).click();
+    };
+
+    // 1. Selagi ada sinyal: dari manifes, kru menyimpan perjalanan ke ponsel.
+    await page.goto(`/kru/perjalanan/${idA}`);
+    await page.getByTestId("simpan-luring").click();
+    await expect(page).toHaveURL(new RegExp(`/luring\\?perjalanan=${idA}$`));
+    await expect(page.getByRole("heading", { level: 1, name: "Pindai tanpa sinyal" })).toBeVisible();
+    await expect(page.getByTestId("status-sambungan")).toHaveAttribute("data-tersambung", "ya");
+    await expect(page.getByTestId("status-manifes")).toContainText("2 penumpang");
+    await expect(page.getByTestId("status-halaman")).toHaveAttribute("data-keadaan", "siap", { timeout: 60_000 });
+    await expect(page.getByTestId("status-halaman")).toContainText("bisa dibuka tanpa sinyal");
+    await expect(antrean).toHaveAttribute("data-keadaan", "0");
+    await expect(page.getByTestId("penumpang-luring")).toHaveCount(2);
+    await expect(baris2A).toHaveAttribute("data-status", "belum");
+    await expect(page.getByTestId("hitung-pindai")).toHaveText("1");
+    // Yang tersimpan di ponsel: nama dan kursi, tanpa token QR, kode booking, atau nomor telepon.
+    const tersimpan = await page.evaluate(
+      (id) =>
+        new Promise<string>((selesai, gagal) => {
+          const buka = indexedDB.open("horastrans-luring");
+          buka.onerror = () => gagal(buka.error);
+          buka.onsuccess = () => {
+            const ambil = buka.result.transaction("paket").objectStore("paket").get(id);
+            ambil.onsuccess = () => selesai(JSON.stringify(ambil.result));
+            ambil.onerror = () => gagal(ambil.error);
+          };
+        }),
+      idA,
+    );
+    expect(tersimpan).toContain(PEMBELI.a2.penumpang);
+    for (const rahasia of [tiket1A!.token, tiket2A!.token, kode.a1!, kode.a2!, "81234567811", "81234567812"]) expect(tersimpan, rahasia).not.toContain(rahasia);
+    await periksaTampilan(page, "kru: pindai tanpa sinyal, siap");
+
+    // 2. Sinyal hilang. Halaman dimuat ulang dari simpanan ponsel dan tetap bisa memindai.
+    await konteks.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1, name: "Pindai tanpa sinyal" })).toBeVisible();
+    await expect(page.getByTestId("status-sambungan")).toHaveAttribute("data-tersambung", "tidak");
+    await expect(page.getByTestId("status-sambungan")).toContainText("Tanpa sinyal");
+    await expect(page.getByTestId("penumpang-luring")).toHaveCount(2);
+    await periksaKode(tiket2A!.token);
+    await expect(hasil).toHaveAttribute("data-hasil", "diterima");
+    await expect(hasil).toContainText("Boleh naik");
+    await expect(hasil).toContainText(PEMBELI.a2.penumpang);
+    await expect(hasil).toContainText("2A");
+    await expect(hasil).toContainText("Kualanamu ke Dolok Sanggul");
+    await expect(page.getByTestId("hitung-pindai")).toHaveText("2");
+    await expect(baris2A).toHaveAttribute("data-status", "naik");
+    await expect(antrean).toHaveAttribute("data-keadaan", "1");
+    await expect(antrean).toContainText("1 pindaian tersimpan di ponsel");
+    // Server belum tahu apa-apa.
+    expect(await statusNaik()).toBe("belum");
+    expect(await dariPonsel()).toEqual([]);
+    await periksaTampilan(page, "kru: pindai tanpa sinyal, ada antrean");
+
+    // 3. Sinyal kembali: antrean terkirim sendiri dan server mencatat naik dengan jam ponsel.
+    await konteks.setOffline(false);
+    await expect(antrean).toHaveAttribute("data-keadaan", "0", { timeout: 30_000 });
+    await expect(antrean).toContainText("Semua pindaian sudah terkirim");
+    expect(await statusNaik()).toBe("naik");
+    expect(await dariPonsel()).toEqual([{ hasil: "naik", alasan: null }]);
+    await expect(page.getByTestId("perlu-dilihat")).toHaveCount(0);
+
+    // 4. Selagi tersambung halaman yang sama tetap dipakai: tanda yang salah dibatalkan dan langsung terkirim.
+    await page.getByRole("button", { name: new RegExp(`Batalkan tanda\\s+${PEMBELI.a2.penumpang}, kursi 2A`) }).click();
+    await expect(baris2A).toHaveAttribute("data-status", "belum");
+    await expect.poll(statusNaik).toBe("belum");
+    await expect(antrean).toHaveAttribute("data-keadaan", "0");
+
+    // 5. Tanpa sinyal lagi: satu diterima, satu sudah dipakai, satu bukan tiket. Antrean bertahan saat halaman dimuat ulang.
+    await konteks.setOffline(true);
+    await periksaKode(tiket2A!.token);
+    await expect(hasil).toHaveAttribute("data-hasil", "diterima");
+    await periksaKode(tiket1A!.token);
+    await expect(hasil).toHaveAttribute("data-hasil", "ditolak");
+    await expect(hasil).toContainText("Tiket ini sudah dipakai naik");
+    await expect(hasil).toContainText(PEMBELI.a1.penumpang);
+    await periksaKode("BUKANTIKET0123456789");
+    await expect(hasil).toContainText("tidak ada di manifes yang tersimpan");
+    await expect(antrean).toHaveAttribute("data-keadaan", "3");
+    await page.reload();
+    await expect(antrean).toHaveAttribute("data-keadaan", "3");
+    await expect(baris2A).toHaveAttribute("data-status", "naik");
+
+    // Sementara itu ponsel kru lain yang punya sinyal sudah mencatat penumpang yang sama naik.
+    await kueri("UPDATE tiket SET status_naik = 'naik', naik_pada = now() WHERE id = $1", [tiket2A!.id]);
+
+    // 6. Tersambung: server memeriksa ulang, menolak pindaian ganda, dan ponsel menampilkan selisihnya.
+    await konteks.setOffline(false);
+    await expect(antrean).toHaveAttribute("data-keadaan", "0", { timeout: 30_000 });
+    const tinjau = page.getByTestId("perlu-dilihat");
+    await expect(tinjau).toHaveCount(1);
+    await expect(tinjau).toContainText("2A");
+    await expect(tinjau).toContainText(PEMBELI.a2.penumpang);
+    await expect(tinjau).toContainText("sudah tercatat naik sebelumnya");
+    await expect(tinjau).toContainText("ponsel tadi mengizinkan naik");
+    await periksaTampilan(page, "kru: pindai tanpa sinyal, perlu dilihat");
+    await tinjau.getByRole("button", { name: "Sudah dilihat" }).click();
+    await expect(tinjau).toHaveCount(0);
+    expect((await dariPonsel()).map((c) => [c.hasil, c.alasan])).toEqual([
+      ["naik", null],
+      ["batal_tanda", null],
+      ["ditolak", "sudah_dipakai"],
+      ["ditolak", "sudah_dipakai"],
+      ["ditolak", "tidak_dikenal"],
+    ]);
+    expect(await hitung("SELECT count(*)::int AS n FROM tiket WHERE perjalanan_id = $1 AND status_naik = 'naik'", [idA])).toBe(2);
+
+    // 7. Tanpa nomor perjalanan, halaman menampilkan manifes yang tersimpan di ponsel ini.
+    await page.goto("/luring");
+    await expect(page.getByTestId("manifes-tersimpan")).toHaveCount(1);
+    await expect(page.getByTestId("manifes-tersimpan")).toContainText("2 penumpang");
+    await periksaTampilan(page, "kru: manifes tersimpan di ponsel");
+    await konteks.close();
+  });
+
+  test("O-06: manifes untuk ponsel hanya diberikan kepada kru yang ditugaskan, dan kiriman dari luar halaman ditolak", async ({ browser }) => {
+    const kru = await sebagai(browser, "kru");
+    const milikSendiri = await kru.konteks.request.get(`/kru/perjalanan/${idA}/luring`);
+    expect(milikSendiri.status()).toBe(200);
+    expect(milikSendiri.headers()["cache-control"]).toBe("private, no-store");
+    expect(((await milikSendiri.json()) as { paket: { penumpang: unknown[] } }).paket.penumpang).toHaveLength(2);
+    // Perjalanan B tidak ditugaskan kepada kru ini.
+    expect((await kru.konteks.request.get(`/kru/perjalanan/${idB}/luring`)).status()).toBe(404);
+    const kiriman = { pindaian: [{ idKlien: "7b0f5a52-5c0e-4d0c-9a53-2f8a8f0f4d11", cara: "manual", hasil: "tidak_hadir", alasan: null, tiketId: "7b0f5a52-5c0e-4d0c-9a53-2f8a8f0f4d12", token: null, waktu: new Date().toISOString() }] };
+    expect((await kru.konteks.request.post(`/kru/perjalanan/${idB}/luring`, { data: kiriman, headers: { origin: URL_DASAR } })).status()).toBe(404);
+    // Tanpa asal yang sama (misalnya formulir di situs lain): ditolak sebelum menyentuh layanan.
+    expect((await kru.konteks.request.post(`/kru/perjalanan/${idA}/luring`, { data: kiriman, headers: { origin: "https://situs-lain.example" } })).status()).toBe(403);
+    await kru.konteks.close();
+
+    for (const peran of ["loket", "keuangan", "admin"] as const) {
+      const lain = await sebagai(browser, peran);
+      expect((await lain.konteks.request.get(`/kru/perjalanan/${idA}/luring`)).status(), peran).toBe(404);
+      await lain.konteks.close();
+    }
+    const tamu = await sebagai(browser, null);
+    const tanpaSesi = await tamu.konteks.request.get(`/kru/perjalanan/${idA}/luring`, { maxRedirects: 0 });
+    expect([307, 401]).toContain(tanpaSesi.status());
+    expect(await tanpaSesi.text()).not.toContain(PEMBELI.a1.penumpang);
+    // Halaman /luring sendiri terbuka tanpa sesi, tetapi kosong: manifes hanya datang dari server untuk kru yang ditugaskan.
+    await tamu.page.goto(`/luring?perjalanan=${idA}`);
+    await expect(tamu.page.getByText("Masuk dulu untuk menyimpan manifes")).toBeVisible();
+    expect(await tamu.page.locator("main").innerText()).not.toContain(PEMBELI.a1.penumpang);
+    await tamu.konteks.close();
+    expect(await hitung("SELECT count(*)::int AS n FROM pindai WHERE perjalanan_id = $1", [idB])).toBe(0);
+  });
+});
+
 test.describe("O-05 ganti bus dan batal perjalanan", () => {
   test("O-05: ganti ke bus yang kursinya lebih sedikit menampilkan penumpang yang belum mendapat kursi tanpa menghapus tiketnya; lalu kursi pengganti, refund, dan pembatalan perjalanan", async ({ browser }) => {
     test.setTimeout(150_000);
@@ -481,6 +647,7 @@ test.describe("O-05 ganti bus dan batal perjalanan", () => {
     await expect(page.getByRole("heading", { level: 1, name: /^Manifes / })).toBeVisible();
     await expect(page.locator("main")).toContainText("0812 3456 7811");
     await expect(page.getByRole("link", { name: "Pindai tiket" })).toHaveCount(0);
+    await expect(page.getByTestId("simpan-luring")).toHaveCount(0);
     await page.goto(`/kru/perjalanan/${idA}/pindai`);
     await expect(page).toHaveURL(/\/staf\/tanpa-akses$/);
     await konteks.close();

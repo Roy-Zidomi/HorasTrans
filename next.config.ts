@@ -23,7 +23,18 @@ const nextConfig: NextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/:path*", headers: headerKeamanan }];
+    return [
+      { source: "/:path*", headers: headerKeamanan },
+      {
+        // Service worker pindai tanpa sinyal (O-06): selalu diperiksa ulang, dan hanya boleh memuat dari asal sendiri.
+        source: "/sw-luring.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
+        ],
+      },
+    ];
   },
 };
 

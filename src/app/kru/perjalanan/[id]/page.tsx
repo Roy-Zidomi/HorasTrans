@@ -1,4 +1,4 @@
-import { Download, ScanLine, Users } from "lucide-react";
+import { Download, ScanLine, Users, WifiOff } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -164,6 +164,13 @@ async function Isi({ params }: PageProps<"/kru/perjalanan/[id]">) {
               <TautanTombol href={`/kru/perjalanan/${p.id}/pindai`} ikon={<ScanLine size={16} strokeWidth={1.75} aria-hidden />}>
                 Pindai tiket
               </TautanTombol>
+            )}
+            {/* Tautan biasa: halaman tanpa sinyal dimuat utuh supaya bisa disimpan di ponsel (O-06). */}
+            {m.bolehPindai && p.status === "terjadwal" && (
+              <a href={`/luring?perjalanan=${p.id}`} data-uji="simpan-luring" className={kelasTombol("kedua")}>
+                <WifiOff size={16} strokeWidth={1.75} aria-hidden />
+                Simpan untuk tanpa sinyal
+              </a>
             )}
             <a href={`/kru/perjalanan/${p.id}/unduh`} className={kelasTombol("kedua")}>
               <Download size={16} strokeWidth={1.75} aria-hidden />

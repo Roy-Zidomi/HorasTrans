@@ -8,12 +8,18 @@
  * - QR hanya berisi token acak (Aturan 10). QR yang sudah dipakai, tiketnya dibatalkan, atau
  *   milik perjalanan lain ditolak dengan alasan, dan setiap pemindaian dicatat di tabel `pindai`.
  * - Kru tidak melihat nomor telepon atau email penumpang; admin melihat nomor telepon pemesan.
+ * - Pindai tanpa sinyal (O-06): manifes ringkas disimpan di ponsel kru (`paketLuring`), ponsel
+ *   memutuskan sementara, lalu server memeriksa ulang tiap pindaian saat tersambung
+ *   (`sinkronLuring`). Server tetap yang berwenang: keputusan ponsel yang ternyata salah
+ *   dikembalikan sebagai selisih untuk dilihat kru.
  */
+import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, type DbAtauTx } from "@/db/klien";
+import { db, KODE_PG, sebagaiGalatPg, type DbAtauTx, type Tx } from "@/db/klien";
 import { bus, jadwal, kelas, kota, kursi, pengguna, penugasanKru, perjalanan, perjalananKota, pesanan, pindai, rute, tiket, titikNaik, type StatusNaik } from "@/db/skema";
 import { GalatAkses, GalatAturan, GalatTidakDitemukan } from "@/lib/galat";
+import { MAKS_SINKRON, POLA_TOKEN, VERSI_PAKET, type HasilSinkron, type JawabanSinkron, type OrangLuring, type PaketLuring } from "@/lib/luring";
 import { formatJam, formatTanggal, formatTanggalJam, tambahMenit, tanggalWib } from "@/lib/waktu";
 import { wajibIzin, type Aktor } from "../izin";
 import { urai, z } from "../validasi";
@@ -371,7 +377,7 @@ export async function pindaiTiket(aktor: AktorMungkin, masukan: unknown, opsi: {
     };
 
     // Isi QR hanya token acak. Bentuk lain (tautan, teks bebas) pasti bukan tiket Horas Trans.
-    if (!/^[A-Za-z0-9_-]{10,64}$/.test(data.token)) return tolak("tidak_dikenal", "QR ini bukan tiket Horas Trans.", null, null);
+    if (!POLA_TOKEN.test(data.token)) return tolak("tidak_dikenal", "QR ini bukan tiket Horas Trans.", null, null);
 
     const [t] = await tx
       .select({
@@ -481,4 +487,197 @@ export async function tandaiPenumpang(aktor: AktorMungkin, masukan: unknown, ops
     }
     return { statusNaik: data.tanda, ...(await hitungNaik(tx, data.perjalananId)) };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Pindai tanpa sinyal (O-06)
+// ---------------------------------------------------------------------------
+
+async function buatPaket(aktor: Aktor, perjalananId: number, sekarang: Date): Promise<PaketLuring> {
+  const m = await muatManifes(aktor, perjalananId, sekarang);
+  const token = await db.select({ id: tiket.id, tokenQr: tiket.tokenQr }).from(tiket).where(and(eq(tiket.perjalananId, perjalananId), eq(tiket.status, "terjual")));
+  const tokenPer = new Map(token.map((t) => [t.id, t.tokenQr]));
+  // Garam baru tiap unduhan: sidik dari satu ponsel tidak bisa dicocokkan dengan sidik di ponsel lain.
+  const garam = randomBytes(16).toString("hex");
+  const p = m.perjalanan;
+  return {
+    versi: VERSI_PAKET,
+    perjalananId,
+    dibuatPada: sekarang.toISOString(),
+    garam,
+    perjalanan: { namaRute: p.namaRute, tanggal: p.tanggal, berangkatPada: p.berangkatPada.toISOString(), tibaPada: p.tibaPada.toISOString(), nomorPolisi: p.nomorPolisi, status: p.status },
+    pindaiMulai: m.pindaiMulai.toISOString(),
+    pindaiSampai: m.pindaiSampai.toISOString(),
+    penumpang: m.penumpang.map((x) => ({
+      tiketId: x.tiketId,
+      sidik: createHash("sha256").update(`${garam}:${tokenPer.get(x.tiketId) ?? ""}`).digest("hex"),
+      nama: x.nama,
+      nomorKursi: x.nomorKursi,
+      kotaNaik: x.kotaNaik,
+      kotaTurun: x.kotaTurun,
+      urutanNaik: x.urutanNaik,
+      statusNaik: x.statusNaik,
+      naikPada: x.naikPada ? x.naikPada.toISOString() : null,
+      kursiAda: x.kursiAda,
+    })),
+  };
+}
+
+/**
+ * O-06: manifes ringkas untuk disimpan di ponsel kru. Hanya kru yang ditugaskan. Isinya nama,
+ * kursi, kota naik dan turun, status naik, dan sidik token QR; tanpa token, telepon, atau email.
+ */
+export async function paketLuring(aktor: AktorMungkin, perjalananId: number, opsi: { sekarang?: Date } = {}): Promise<PaketLuring> {
+  wajibIzin(aktor, "tiket:pindai");
+  await wajibTugas(db, aktor, perjalananId);
+  return buatPaket(aktor, perjalananId, opsi.sekarang ?? (await jamBasisData(db)));
+}
+
+const ALASAN_LURING = ["tidak_dikenal", "tidak_di_manifes", "sudah_dipakai", "perjalanan_dibatalkan", "di_luar_jendela"] as const;
+
+const skemaCatatan = z
+  .object({
+    idKlien: z.uuid("Nomor pindaian tidak sah."),
+    cara: z.enum(["qr", "manual"]),
+    hasil: z.enum(["naik", "ditolak", "tidak_hadir", "batal_tanda"]),
+    alasan: z.enum(ALASAN_LURING).nullable(),
+    tiketId: z.uuid().nullable(),
+    token: z.string().trim().max(300).nullable(),
+    waktu: z.iso.datetime({ offset: true, error: "Waktu pindaian tidak sah." }),
+  })
+  .superRefine((c, ctx) => {
+    const salah = (pesan: string) => ctx.addIssue({ code: "custom", message: pesan });
+    if ((c.hasil === "ditolak") !== (c.alasan !== null)) salah("Pindaian yang ditolak harus beralasan.");
+    if (c.cara === "manual" && (c.hasil === "ditolak" || !c.tiketId)) salah("Penandaan dengan tangan harus menyebut tiketnya.");
+    if (c.cara === "qr" && c.hasil !== "naik" && c.hasil !== "ditolak") salah("Pindaian QR hanya menghasilkan naik atau ditolak.");
+    if (c.cara === "qr" && c.hasil === "naik" && !c.tiketId) salah("Pindaian yang diterima harus menyebut tiketnya.");
+  });
+
+const skemaSinkron = z.object({
+  perjalananId: z.number({ error: "Perjalanan tidak dikenali." }).int().positive(),
+  pindaian: z.array(skemaCatatan, { error: "Daftar pindaian tidak sah." }).min(1, "Tidak ada pindaian yang dikirim.").max(MAKS_SINKRON, `Paling banyak ${MAKS_SINKRON} pindaian sekali kirim.`),
+});
+
+type CatatanMasuk = z.output<typeof skemaCatatan>;
+type PerjalananSinkron = { id: number; status: "terjadwal" | "dibatalkan"; berangkatPada: Date; tibaPada: Date };
+
+const PESAN_TOLAK: Record<string, string> = {
+  tidak_dikenal: "QR tidak dikenali server.",
+  salah_perjalanan: "Tiket ini bukan untuk perjalanan ini.",
+  sudah_dipakai: "Tiket ini sudah tercatat naik sebelumnya, dari pindaian lain.",
+  tiket_dibatalkan: "Tiket ini sudah dibatalkan sebelum dipindai, jadi tidak berlaku.",
+  belum_dibayar: "Tiket ini belum dibayar, jadi belum berlaku.",
+  perjalanan_dibatalkan: "Perjalanan ini dibatalkan. Tiket tidak berlaku.",
+  di_luar_jendela: "Jam pindaian di ponsel berada di luar jam pemindaian perjalanan ini. Periksa jam ponsel.",
+  tidak_di_manifes: "Tiket ini sah untuk perjalanan ini tetapi belum ada di manifes ponsel saat dipindai. Bila penumpangnya ikut naik, tandai naik dari manifes.",
+};
+
+async function orangDari(dbx: DbAtauTx, tiketId: string | null): Promise<OrangLuring | null> {
+  if (!tiketId) return null;
+  const [o] = await dbx
+    .select({ nama: tiket.namaPenumpang, nomorKursi: tiket.nomorKursi, kotaNaik: kotaNaik.nama, kotaTurun: kotaTurun.nama })
+    .from(tiket)
+    .innerJoin(naik, and(eq(naik.perjalananId, tiket.perjalananId), eq(naik.urutan, tiket.urutanNaik)))
+    .innerJoin(turun, and(eq(turun.perjalananId, tiket.perjalananId), eq(turun.urutan, tiket.urutanTurun)))
+    .innerJoin(kotaNaik, eq(kotaNaik.id, naik.kotaId))
+    .innerJoin(kotaTurun, eq(kotaTurun.id, turun.kotaId))
+    .where(eq(tiket.id, tiketId));
+  return o ?? null;
+}
+
+/** Jawaban untuk catatan yang sudah pernah tercatat, dibangun dari baris pindainya. */
+async function jawabanTercatat(dbx: DbAtauTx, idKlien: string, perjalananId: number): Promise<JawabanSinkron | null> {
+  const [b] = await dbx.select().from(pindai).where(eq(pindai.idKlien, idKlien));
+  if (!b) return null;
+  // Nomor pindaian milik perjalanan lain tidak membocorkan apa pun tentang perjalanan itu.
+  if (b.perjalananId !== perjalananId) return { idKlien, status: "ditolak", alasan: "tidak_dikenal", pesan: PESAN_TOLAK.tidak_dikenal!, penumpang: null };
+  if (b.hasil !== "ditolak") return { idKlien, status: "diterima", alasan: null, pesan: null, penumpang: null };
+  const status = b.alasan === "tidak_di_manifes" ? "perlu_ditinjau" : "ditolak";
+  const orang = b.alasan === "salah_perjalanan" || b.alasan === "tidak_dikenal" ? null : await orangDari(dbx, b.tiketId);
+  return { idKlien, status, alasan: b.alasan, pesan: PESAN_TOLAK[b.alasan ?? ""] ?? null, penumpang: orang };
+}
+
+async function prosesCatatan(tx: Tx, aktor: Aktor, p: PerjalananSinkron, c: CatatanMasuk, sekarang: Date): Promise<JawabanSinkron> {
+  const tercatat = await jawabanTercatat(tx, c.idKlien, p.id);
+  if (tercatat) return tercatat;
+
+  // Jam ponsel dipakai sebagai jam naik, tetapi tidak boleh melewati jam server.
+  const diPonsel = new Date(c.waktu);
+  const waktu = diPonsel > sekarang ? sekarang : diPonsel;
+  const dasar = { perjalananId: p.id, kruId: aktor.id, cara: c.cara, waktu, idKlien: c.idKlien, disinkronkanPada: sekarang };
+
+  const tolak = async (alasan: string, tiketId: string | null, status: JawabanSinkron["status"] = "ditolak"): Promise<JawabanSinkron> => {
+    await tx.insert(pindai).values({ ...dasar, tiketId, hasil: "ditolak", alasan });
+    const tampilkanOrang = alasan !== "tidak_dikenal" && alasan !== "salah_perjalanan";
+    return { idKlien: c.idKlien, status, alasan, pesan: PESAN_TOLAK[alasan] ?? null, penumpang: tampilkanOrang ? await orangDari(tx, tiketId) : null };
+  };
+
+  const kolom = { id: tiket.id, perjalananId: tiket.perjalananId, status: tiket.status, statusNaik: tiket.statusNaik };
+  let t: { id: string; perjalananId: number; status: string; statusNaik: StatusNaik } | undefined;
+  if (c.tiketId) {
+    [t] = await tx.select(kolom).from(tiket).where(and(eq(tiket.id, c.tiketId), eq(tiket.perjalananId, p.id))).for("update");
+  } else if (c.token && POLA_TOKEN.test(c.token)) {
+    [t] = await tx.select(kolom).from(tiket).where(eq(tiket.tokenQr, c.token)).for("update");
+    if (t && t.perjalananId !== p.id) return tolak("salah_perjalanan", t.id);
+  }
+  if (!t) return tolak("tidak_dikenal", null);
+
+  if (p.status === "dibatalkan") return tolak("perjalanan_dibatalkan", t.id);
+  if (!dalamJendela(p, waktu)) return tolak("di_luar_jendela", t.id);
+  if (t.status === "dibatalkan") return tolak("tiket_dibatalkan", t.id);
+  if (t.status !== "terjual") return tolak("belum_dibayar", t.id);
+
+  if (c.cara === "manual") {
+    const tanda: StatusNaik = c.hasil === "batal_tanda" ? "belum" : c.hasil === "tidak_hadir" ? "tidak_hadir" : "naik";
+    if (t.statusNaik !== tanda) {
+      await tx.update(tiket).set({ statusNaik: tanda, naikPada: tanda === "naik" ? waktu : null }).where(eq(tiket.id, t.id));
+      await tx.insert(pindai).values({ ...dasar, tiketId: t.id, hasil: c.hasil });
+    }
+    return { idKlien: c.idKlien, status: "diterima", alasan: null, pesan: null, penumpang: null };
+  }
+
+  if (c.hasil === "ditolak") {
+    // Ponsel sudah menolak. Yang dicatat alasan menurut server, karena server tahu lebih banyak.
+    if (t.statusNaik === "naik") return tolak("sudah_dipakai", t.id);
+    // QR yang tadi tidak ada di manifes ponsel ternyata tiket sah: kru yang memutuskan, bukan sistem.
+    return tolak("tidak_di_manifes", t.id, "perlu_ditinjau");
+  }
+
+  if (t.statusNaik === "naik") return tolak("sudah_dipakai", t.id);
+  await tx.update(tiket).set({ statusNaik: "naik", naikPada: waktu }).where(eq(tiket.id, t.id));
+  await tx.insert(pindai).values({ ...dasar, tiketId: t.id, hasil: "naik" });
+  return { idKlien: c.idKlien, status: "diterima", alasan: null, pesan: null, penumpang: null };
+}
+
+/**
+ * O-06: menerima pindaian yang dibuat ponsel kru saat tanpa sinyal. Tiap pindaian diperiksa
+ * ulang dengan aturan yang sama seperti pindai tersambung dan dicatat di `pindai` bersama jam
+ * ponsel dan jam sampainya. Nomor pindaian (`idKlien`) membuat kiriman yang terulang tidak
+ * mencatat dua kali. Jawabannya memuat nasib tiap pindaian dan manifes terbaru untuk ponsel.
+ */
+export async function sinkronLuring(aktor: AktorMungkin, masukan: unknown, opsi: { sekarang?: Date } = {}): Promise<HasilSinkron> {
+  wajibIzin(aktor, "tiket:pindai");
+  const data = urai(skemaSinkron, masukan);
+  await wajibTugas(db, aktor, data.perjalananId);
+  const [p] = await db
+    .select({ id: perjalanan.id, status: perjalanan.status, berangkatPada: perjalanan.berangkatPada, tibaPada: perjalanan.tibaPada })
+    .from(perjalanan)
+    .where(eq(perjalanan.id, data.perjalananId));
+  if (!p) throw new GalatTidakDitemukan("Perjalanan");
+  const sekarang = opsi.sekarang ?? (await jamBasisData(db));
+
+  const jawaban: JawabanSinkron[] = [];
+  // Berurutan menurut jam ponsel: "naik" lalu "batalkan tanda" harus berakhir sebagai belum naik.
+  for (const c of [...data.pindaian].sort((a, b) => a.waktu.localeCompare(b.waktu))) {
+    try {
+      jawaban.push(await db.transaction((tx) => prosesCatatan(tx, aktor, p, c, sekarang)));
+    } catch (e) {
+      // Dua kiriman yang sama tiba bersamaan: yang kalah membaca hasil yang menang.
+      if (sebagaiGalatPg(e)?.code !== KODE_PG.unikDilanggar) throw e;
+      const tercatat = await jawabanTercatat(db, c.idKlien, p.id);
+      if (!tercatat) throw e;
+      jawaban.push(tercatat);
+    }
+  }
+  return { jawaban, paket: await buatPaket(aktor, data.perjalananId, sekarang) };
 }

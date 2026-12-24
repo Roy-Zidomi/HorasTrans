@@ -10,6 +10,15 @@ describe("O-08 tujuan setelah login tidak bisa dipakai untuk mengalihkan ke situ
     expect(tujuanAman("/staf")).toBe("/staf");
   });
 
+  it("O-06 menerima area loket, kru, keuangan, dan halaman pindai tanpa sinyal", () => {
+    expect(tujuanAman("/kru/perjalanan/12/pindai")).toBe("/kru/perjalanan/12/pindai");
+    expect(tujuanAman("/loket")).toBe("/loket");
+    expect(tujuanAman("/keuangan/laporan?dari=2027-01-01")).toBe("/keuangan/laporan?dari=2027-01-01");
+    expect(tujuanAman("/luring?perjalanan=12")).toBe("/luring?perjalanan=12");
+    expect(tujuanAman("/luringjahat")).toBe("/staf");
+    expect(tujuanAman("/kru//jahat.example")).toBe("/staf");
+  });
+
   it("menolak alamat luar, skema lain, dan jalur di luar area staf", () => {
     for (const jahat of [
       "https://jahat.example",

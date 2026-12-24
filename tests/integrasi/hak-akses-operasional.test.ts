@@ -88,6 +88,13 @@ function daftar(): { izin: Peran[]; fungsi: Record<string, Panggil> }[] {
       fungsi: {
         "manifes.pindaiTiket": (a) => manifes.pindaiTiket(a, { perjalananId, token: tiketTanpaKursi.tokenQr }, { sekarang: SAAT_NAIK }),
         "manifes.tandaiPenumpang": (a) => manifes.tandaiPenumpang(a, { perjalananId, tiketId: tiketTanpaKursi.id, tanda: "tidak_hadir" }, { sekarang: SAAT_NAIK }),
+        "manifes.paketLuring": (a) => manifes.paketLuring(a, perjalananId, { sekarang: SAAT_NAIK }),
+        "manifes.sinkronLuring": (a) =>
+          manifes.sinkronLuring(
+            a,
+            { perjalananId, pindaian: [{ idKlien: "7b0f5a52-5c0e-4d0c-9a53-2f8a8f0f4d11", cara: "manual", hasil: "tidak_hadir", alasan: null, tiketId: tiketTanpaKursi.id, token: null, waktu: SAAT_NAIK.toISOString() }] },
+            { sekarang: SAAT_NAIK },
+          ),
       },
     },
     {
