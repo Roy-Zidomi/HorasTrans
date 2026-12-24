@@ -9,6 +9,7 @@ import { TautanTombol } from "@/komponen/ui/tombol";
 import { formatRupiah } from "@/lib/uang";
 import { formatTanggalJam } from "@/lib/waktu";
 import { transaksiSimulasi } from "@/server/layanan/tiruan";
+import { ambilPemesan } from "@/server/pemesan";
 
 export const metadata: Metadata = { title: "Simulator pembayaran", robots: { index: false, follow: false } };
 
@@ -17,8 +18,8 @@ const LABEL_STATUS: Record<string, string> = { menunggu: "Menunggu pembayaran", 
 async function Isi({ params }: PageProps<"/tiruan/bayar/[referensi]">) {
   const { referensi } = await params;
   await connection();
-  const t = await transaksiSimulasi(referensi);
-  // Dengan gateway sungguhan halaman ini tidak ada.
+  const t = await transaksiSimulasi(await ambilPemesan(), referensi);
+  // Dengan gateway sungguhan halaman ini tidak ada; begitu juga bagi yang bukan pemegang akses pesanannya.
   if (!t) notFound();
   const lewat = t.lewatWaktu;
 

@@ -144,6 +144,8 @@ export type BarisRefund = {
   status: StatusRefund;
   metodeAsal: MetodePembayaran;
   referensiAsal: string;
+  /** Benar bila pembayaran asalnya lewat gateway tiruan: tidak pernah ada uang yang masuk, jadi tidak ada yang dikembalikan. */
+  tanpaUang: boolean;
   saluran: SaluranRefund | null;
   referensiBukti: string | null;
   catatan: string | null;
@@ -187,6 +189,7 @@ export async function daftarRefund(aktor: AktorMungkin, saring: { status?: strin
         status: refund.status,
         metodeAsal: pembayaran.metode,
         referensiAsal: pembayaran.referensi,
+        tanpaUang: sql<boolean>`${pembayaran.penyedia} = 'tiruan'`,
         saluran: refund.saluran,
         referensiBukti: refund.referensiBukti,
         catatan: refund.catatan,

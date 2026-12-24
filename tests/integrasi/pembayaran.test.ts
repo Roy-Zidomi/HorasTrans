@@ -6,15 +6,16 @@ import { eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db, sebagaiGalatPg } from "@/db/klien";
 import { notifikasiPembayaran, pembayaran, pengiriman, peringatan, peristiwaPesanan, perjalanan, pesanan, refund, tiket } from "@/db/skema";
-import { GalatAturan } from "@/lib/galat";
+import { GalatAturan, GalatTidakDitemukan } from "@/lib/galat";
 import { tambahMenit, wibKeUtc } from "@/lib/waktu";
 import { pasangAdapter } from "@/server/adapter";
 import type { GerbangPembayaran } from "@/server/adapter/pembayaran";
 import { bayarDiGatewayTiruan, gagalkanDiGatewayTiruan, gerbangTiruan, HEADER_TANDA_TIRUAN, notifikasiTiruan, transaksiTiruan } from "@/server/adapter/tiruan-pembayaran";
 import { cekPembayaranTertunda, lepasKunciKedaluwarsa, mulaiPembayaran, periksaPembayaran, prosesKabar, terimaNotifikasi } from "@/server/layanan/pembayaran";
 import { ambilPesanan, batalkanPesanan } from "@/server/layanan/pesanan";
+import { simulasikan, transaksiSimulasi } from "@/server/layanan/tiruan";
 import { buatDataDasar, buatPerjalanan, buatTarifDasar, galatDari, hari, kosongkan, potret, type DataDasar } from "./bantuan";
-import { bayarLunas, kirimWebhook, kosongkanPenjualan, kursiGanda, mulaiBayar, pembayaranDari, pesan, pesananDari, tiketDari } from "./bantuan-penjualan";
+import { bayarLunas, kirimWebhook, kosongkanPenjualan, kursiGanda, mulaiBayar, pembayaranDari, pesan, pesananDari, tamu, tiketDari } from "./bantuan-penjualan";
 
 const [KNO, MDN, SDK, DLS] = [0, 1, 2, 3] as const;
 const TANGGAL = hari(5);
@@ -554,5 +555,28 @@ describe("Batasan basis data untuk pesanan dan pembayaran", () => {
     const id = (await pesananDari(p.kode)).id;
     expect(await batasanDari(() => db.update(peristiwaPesanan).set({ keterangan: "diubah" }).where(eq(peristiwaPesanan.pesananId, id)))).toBe("peristiwa_pesanan_hanya_tambah");
     expect(await db.$count(pesanan)).toBe(1);
+  });
+});
+
+describe("Aturan 3: simulator gateway tiruan tidak bisa dipakai melunasi pesanan orang lain", () => {
+  it("orang yang bukan pemegang akses pesanan tidak bisa membuka simulator maupun menekan bayar; pesanan tetap menunggu", async () => {
+    const p = await pesan(perjalananId, MDN, SDK, ["1A"]);
+    const referensi = await mulaiBayar(p);
+    const orangLain = tamu();
+    const pemegangPesananLain = await pesan(perjalananId, MDN, SDK, ["1B"]);
+
+    for (const penyusup of [orangLain, pemegangPesananLain.pemesan]) {
+      expect(await transaksiSimulasi(penyusup, referensi)).toBeNull();
+      expect(await galatDari(() => simulasikan(penyusup, referensi, { tindakan: "bayar" }))).toBeInstanceOf(GalatTidakDitemukan);
+      expect(await galatDari(() => simulasikan(penyusup, referensi, { tindakan: "bayar_terlambat" }))).toBeInstanceOf(GalatTidakDitemukan);
+    }
+    // Dijawab sama dengan referensi yang tidak ada, supaya kode booking tidak bisa ditebak dari sini.
+    expect(await galatDari(() => simulasikan(orangLain, "ZZZZZZZ-1", { tindakan: "bayar" }))).toBeInstanceOf(GalatTidakDitemukan);
+    expect((await transaksiTiruan(referensi))?.status).toBe("menunggu");
+    expect((await pesananDari(p.kode)).status).toBe("menunggu_bayar");
+    expect((await tiketDari(p.kode))[0]!.status).toBe("terkunci");
+
+    // Pemegang aksesnya sendiri tetap bisa membuka simulator.
+    expect((await transaksiSimulasi(p.pemesan, referensi))?.kodePesanan).toBe(p.kode);
   });
 });

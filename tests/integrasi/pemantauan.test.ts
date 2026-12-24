@@ -279,6 +279,8 @@ describe("Tahap 4 pemantauan: halaman admin", () => {
 
     const hasil = await ambilPemantauan(admin);
     expect(hasil.worker).toMatchObject({ sehat: true, tugas: [{ tugas: "kirim-tiket", terlambat: false }] });
+    // Selama pembayaran dan pengirim pesan masih tiruan, halaman pemantauan mengatakannya.
+    expect(hasil.adapter).toMatchObject({ pembayaran: "tiruan", tiruan: ["pembayaran", "email", "WhatsApp", "SMS"] });
     expect(hasil.arsip).toBeNull();
     expect(hasil.pesan).toMatchObject({ antre: 0, terkirim24Jam: 2, gagal24Jam: 0 });
     expect(hasil.webhook).toMatchObject({ diterima: 1, ditolak: 1, galat: 0 });

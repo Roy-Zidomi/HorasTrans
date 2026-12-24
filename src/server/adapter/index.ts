@@ -8,12 +8,13 @@
  * ADAPTER_PERINGATAN = tiruan | webhook (dengan URL_WEBHOOK_PERINGATAN). Bawaannya `tiruan`.
  *
  * Midtrans (hanya sandbox) dikonfigurasi dengan:
- * - MIDTRANS_SERVER_KEY: server key sandbox;
+ * - MIDTRANS_LINGKUNGAN: sandbox (bawaan) atau produksi. Produksi berarti uang sungguhan berpindah;
+ * - MIDTRANS_SERVER_KEY: server key lingkungan itu;
  * - MIDTRANS_SIGNATURE_KEY: Signature Secret Key untuk memeriksa notifikasi. Boleh beberapa, dipisah
  *   koma, selama pergantian kunci. Kosong berarti server key yang dipakai (hanya benar di akun lama);
  * - MIDTRANS_URL_NOTIFIKASI: opsional, menimpa alamat webhook di dasbor Midtrans.
  */
-import { buatGerbangMidtrans } from "./midtrans";
+import { buatGerbangMidtrans, type LingkunganMidtrans } from "./midtrans";
 import type { GerbangPembayaran } from "./pembayaran";
 import { buatPenerusWebhook, peringatanTiruan, type PenerusPeringatan } from "./peringatan";
 import type { PengirimEmail, PengirimSms, PengirimWhatsApp } from "./pesan";
@@ -52,6 +53,14 @@ function namaPembayaran(): string {
 /** Gateway yang dibangun dari environment, disimpan bersama nilai konfigurasinya supaya perubahan env langsung berlaku. */
 const gerbangTersimpan = new Map<string, { sidik: string; gerbang: GerbangPembayaran }>();
 
+/** Salah ketik tidak boleh diam-diam menjadi sandbox atau produksi: nilai selain dua itu ditolak. */
+export function lingkunganMidtrans(nilai: string | undefined = process.env.MIDTRANS_LINGKUNGAN): LingkunganMidtrans {
+  const n = nilai?.trim().toLowerCase();
+  if (!n || n === "sandbox") return "sandbox";
+  if (n === "produksi") return "produksi";
+  throw new Error(`MIDTRANS_LINGKUNGAN="${n}" tidak dikenal. Pilihan: sandbox, produksi.`);
+}
+
 /**
  * Midtrans dibangun saat pertama dipakai. Null bila server key belum diisi: webhook Midtrans lalu
  * dijawab 404, dan memilih ADAPTER_PEMBAYARAN=midtrans tanpa kunci gagal dengan pesan yang jelas.
@@ -65,10 +74,11 @@ function gerbangMidtrans(): GerbangPembayaran | null {
     .map((k) => k.trim())
     .filter(Boolean);
   const urlNotifikasi = process.env.MIDTRANS_URL_NOTIFIKASI?.trim() || null;
-  const sidik = JSON.stringify([serverKey, kunciTandaTangan, urlNotifikasi]);
+  const lingkungan = lingkunganMidtrans();
+  const sidik = JSON.stringify([serverKey, kunciTandaTangan, urlNotifikasi, lingkungan]);
   const tersimpan = gerbangTersimpan.get("midtrans");
   if (tersimpan?.sidik === sidik) return tersimpan.gerbang;
-  const gerbang = buatGerbangMidtrans({ serverKey, kunciTandaTangan, urlNotifikasi });
+  const gerbang = buatGerbangMidtrans({ serverKey, kunciTandaTangan, urlNotifikasi, lingkungan });
   gerbangTersimpan.set("midtrans", { sidik, gerbang });
   return gerbang;
 }
@@ -141,4 +151,39 @@ export function penerusPeringatan(): PenerusPeringatan {
   if (!url) throw new Error("ADAPTER_PERINGATAN=webhook, tetapi URL_WEBHOOK_PERINGATAN belum diisi.");
   if (penerusTersimpan?.url !== url) penerusTersimpan = { url, penerus: buatPenerusWebhook(url) };
   return penerusTersimpan.penerus;
+}
+
+export type RingkasAdapter = { pembayaran: string; lingkunganPembayaran: LingkunganMidtrans | null; email: string; whatsapp: string; sms: string; tiruan: string[] };
+
+/**
+ * Adapter mana yang sedang dipakai, untuk halaman pemantauan dan pita "mode uji coba".
+ * `tiruan` berisi nama bagian yang masih tiruan: selama daftar itu tidak kosong, tiket tidak
+ * dibayar dengan uang atau pesan tidak sampai ke penumpang.
+ */
+export function ringkasAdapter(): RingkasAdapter {
+  let pembayaran = "belum diatur";
+  try {
+    pembayaran = gerbangPembayaran().nama;
+  } catch {
+    // Konfigurasi salah atau kosong: dilaporkan apa adanya, tanpa menggagalkan halaman.
+  }
+  let lingkunganPembayaran: LingkunganMidtrans | null = null;
+  if (pembayaran === "midtrans") {
+    try {
+      lingkunganPembayaran = lingkunganMidtrans();
+    } catch {
+      lingkunganPembayaran = null;
+    }
+  }
+  const email = pengirimEmail().nama;
+  const whatsapp = pengirimWhatsApp().nama;
+  const sms = pengirimSms().nama;
+  const tiruan = [
+    ...(pembayaran === "tiruan" ? ["pembayaran"] : []),
+    ...(pembayaran === "midtrans" && lingkunganPembayaran !== "produksi" ? ["pembayaran (Midtrans sandbox)"] : []),
+    ...(email === "tiruan" ? ["email"] : []),
+    ...(whatsapp === "tiruan" ? ["WhatsApp"] : []),
+    ...(sms === "tiruan" ? ["SMS"] : []),
+  ];
+  return { pembayaran, lingkunganPembayaran, email, whatsapp, sms, tiruan };
 }

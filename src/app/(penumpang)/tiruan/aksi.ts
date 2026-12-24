@@ -1,19 +1,15 @@
 "use server";
 
 import type { HasilAksi } from "@/lib/hasil";
-import { jawabGalat } from "@/server/aksi";
+import { jalankanAksiPemesan } from "@/server/aksi";
 import { simulasikan, type HasilSimulasi } from "@/server/layanan/tiruan";
 
 /**
- * Tindakan di simulator gateway tiruan. Tidak ada pemeriksaan pemilik pesanan di sini, dengan sengaja:
- * simulator berperan sebagai gateway (pihak ketiga), bukan sebagai penumpang. Layanannya menolak
- * semua tindakan bila gateway tiruan tidak aktif, dan tiket tetap hanya terbit lewat webhook
- * bertanda tangan yang dikirim simulator ini.
+ * Tindakan di simulator gateway tiruan. Simulator berperan sebagai gateway (pihak ketiga): tiket
+ * tetap hanya terbit lewat webhook bertanda tangan yang dikirimnya. Yang boleh menekan tombolnya
+ * hanya pemegang akses pesanan itu atau admin; layanannya yang memeriksa, dan menolak semua
+ * tindakan bila gateway tiruan tidak aktif.
  */
 export async function aksiSimulasi(referensi: string, masukan: unknown): Promise<HasilAksi<HasilSimulasi>> {
-  try {
-    return { ok: true, data: await simulasikan(referensi, masukan) };
-  } catch (e) {
-    return jawabGalat(e);
-  }
+  return jalankanAksiPemesan((pemesan) => simulasikan(pemesan, referensi, masukan));
 }

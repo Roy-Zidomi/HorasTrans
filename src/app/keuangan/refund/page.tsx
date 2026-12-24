@@ -39,6 +39,9 @@ function Baris({ r }: { r: BarisRefund }) {
           Dibayar lewat {LABEL_METODE[r.metodeAsal]}
           {r.kanal === "loket" ? "" : <> · <span className="font-mono break-all">{r.referensiAsal}</span></>}
         </p>
+        {r.tanpaUang && (
+          <p className="text-sm font-medium text-waspada">Pembayaran tiruan (uji coba): tidak ada uang yang masuk, jadi jangan mengirim dana untuk refund ini</p>
+        )}
         {r.status === "selesai" && r.saluran && (
           <p className="text-sm text-tinta-kedua">
             Dikirim lewat {LABEL_SALURAN_REFUND[r.saluran].toLowerCase()}

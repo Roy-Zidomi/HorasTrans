@@ -127,7 +127,7 @@ const AKUN = { nama: "Tigor Manalu", email: "tigor.manalu@contoh.com", telepon: 
 let kodeAkun = "";
 
 test.describe("Alur tamu (P-01 sampai P-08)", () => {
-  test("P-01 P-02 P-03 P-05 P-06 P-07: tamu mencari, memilih jam dan kursi, mengisi data, membayar, dan menerima e-tiket", async ({ page, context }) => {
+  test("P-01 P-02 P-03 P-05 P-06 P-07: tamu mencari, memilih jam dan kursi, mengisi data, membayar, dan menerima e-tiket", async ({ page, context, browser }) => {
     // P-01: cari perjalanan.
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Pesan tiket bus Horas Trans" })).toBeVisible();
@@ -194,6 +194,21 @@ test.describe("Alur tamu (P-01 sampai P-08)", () => {
     // Aturan 3: membuka halaman pesanan saja tidak menerbitkan tiket.
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Selesaikan pembayaran" })).toBeVisible();
+    expect(await statusPesanan(kodeTamu)).toBe("menunggu_bayar");
+
+    // Selama gateway masih tiruan, setiap halaman mengatakannya, dan simulatornya hanya terbuka bagi
+    // pemegang pesanan: orang lain yang tahu alamatnya tidak bisa "melunasi" pesanan ini tanpa uang.
+    await expect(page.getByTestId("pita-uji-coba")).toContainText("Mode uji coba");
+    const alamatSim = await alamatSimulator(page);
+    expect(await (await page.request.get(alamatSim)).text()).toContain("Status di gateway");
+    const penyusup = await kontekBaru(browser);
+    try {
+      const isi = await (await penyusup.request.get(alamatSim)).text();
+      expect(isi).not.toContain("Status di gateway");
+      expect(isi).not.toContain("Rp300.000");
+    } finally {
+      await penyusup.close();
+    }
     expect(await statusPesanan(kodeTamu)).toBe("menunggu_bayar");
 
     // P-06: status berubah sendiri setelah gateway mengonfirmasi; halaman tidak dimuat ulang oleh tes.

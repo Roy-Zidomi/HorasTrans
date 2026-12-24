@@ -78,6 +78,17 @@ async function Isi() {
 
   return (
     <>
+      {p.adapter.tiruan.length > 0 && (
+        <Catatan jenis="bahaya" judul="Belum siap untuk penumpang sungguhan">
+          <p>
+            Bagian ini masih tiruan: <span className="font-medium">{p.adapter.tiruan.join(", ")}</span>.{" "}
+            {p.adapter.pembayaran === "tiruan" || p.adapter.lingkunganPembayaran === "sandbox"
+              ? "Tiket yang terbit tidak dibayar dengan uang, dan refund yang tercatat darinya tidak boleh dibayarkan. "
+              : ""}
+            Pesan dari pengirim tiruan tidak sampai ke penumpang. Jangan membuka penjualan untuk umum sebelum daftar ini kosong.
+          </p>
+        </Catatan>
+      )}
       <Keadaan p={p} />
 
       <section aria-labelledby="judul-terbuka" className="flex flex-col gap-3">

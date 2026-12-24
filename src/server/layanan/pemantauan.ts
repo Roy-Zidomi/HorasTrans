@@ -6,6 +6,7 @@
  * penyedia (lihat src/server/pemantauan.ts).
  */
 import { and, desc, eq, sql } from "drizzle-orm";
+import { ringkasAdapter, type RingkasAdapter } from "../adapter";
 import { db } from "@/db/klien";
 import { pengguna, peringatan, type Peringatan } from "@/db/skema";
 import { GalatTidakDitemukan } from "@/lib/galat";
@@ -18,6 +19,8 @@ import type { AktorMungkin } from "./bersama";
 export type PeringatanDitangani = Peringatan & { namaPenangan: string | null };
 
 export type Pemantauan = {
+  /** Adapter yang sedang dipakai; `tiruan` tidak kosong berarti belum siap menerima penumpang sungguhan. */
+  adapter: RingkasAdapter;
   worker: KesehatanWorker;
   /** Null bila arsip WAL tidak diaktifkan di basis data ini (pengembangan dan tes). */
   arsip: { terakhirArsipPada: Date | null; terakhirGagalPada: Date | null; gagal: boolean } | null;
@@ -61,6 +64,7 @@ export async function ambilPemantauan(aktor: AktorMungkin): Promise<Pemantauan> 
       .limit(20),
   ]);
   return {
+    adapter: ringkasAdapter(),
     worker,
     arsip: arsip ? { terakhirArsipPada: arsip.terakhirArsipPada, terakhirGagalPada: arsip.terakhirGagalPada, gagal: arsip.gagal } : null,
     pesan: { antre: pesan[0]?.antre ?? 0, antreTertuaPada: keTanggal(pesan[0]?.tertua), terkirim24Jam: pesan[0]?.terkirim ?? 0, gagal24Jam: pesan[0]?.gagal ?? 0 },

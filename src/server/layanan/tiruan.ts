@@ -3,6 +3,9 @@
  * Semua fungsi di sini hanya hidup selama adapter tiruan aktif; dengan adapter sungguhan
  * jawabannya kosong dan halamannya menjadi 404.
  *
+ * Simulator hanya bisa dibuka pemegang akses pesanannya (atau admin): tanpa itu, siapa pun yang
+ * tahu kode booking bisa "melunasi" pesanan orang lain tanpa uang.
+ *
  * Simulator bertindak sebagai gateway, bukan sebagai aplikasi: ia mengubah buku besar gateway
  * tiruan lalu mengirim notifikasi ke webhook lewat HTTP. Tiket tetap hanya terbit lewat
  * webhook bertanda tangan atau cek status (Aturan 3).
@@ -10,12 +13,13 @@
 import { desc } from "drizzle-orm";
 import { db } from "@/db/klien";
 import { pesanTiruan } from "@/db/skema";
-import { GalatAturan, GalatTidakDitemukan } from "@/lib/galat";
+import { GalatAksesPesanan, GalatAturan, GalatTidakDitemukan } from "@/lib/galat";
 import { normalKode } from "@/lib/pesanan";
 import { pembayaranTiruanAktif, pesanTiruanAktif } from "../adapter";
 import type { StatusGateway } from "../adapter/pembayaran";
 import { bayarDiGatewayTiruan, gagalkanDiGatewayTiruan, kirimNotifikasiTiruan, transaksiTiruan, type TransaksiTiruan } from "../adapter/tiruan-pembayaran";
 import { punyaIzin, type Aktor } from "../izin";
+import { wajibAksesPesanan, type Pemesan } from "./akses";
 import { urai, z } from "../validasi";
 
 const POLA_REFERENSI = /^[A-Z0-9]{6,10}-\d{1,3}$/;
@@ -23,10 +27,23 @@ const POLA_REFERENSI = /^[A-Z0-9]{6,10}-\d{1,3}$/;
 export type TransaksiSimulasi = TransaksiTiruan & { kodePesanan: string | null; lewatWaktu: boolean };
 
 /** Transaksi di buku besar gateway tiruan. Null bila gateway tiruan tidak aktif atau referensinya tidak dikenal. */
-export async function transaksiSimulasi(referensi: unknown): Promise<TransaksiSimulasi | null> {
+export async function transaksiSimulasi(pemesan: Pemesan, referensi: unknown): Promise<TransaksiSimulasi | null> {
   if (!pembayaranTiruanAktif() || typeof referensi !== "string" || !POLA_REFERENSI.test(referensi)) return null;
+  if (!(await bolehSimulasi(pemesan, referensi))) return null;
   const t = await transaksiTiruan(referensi);
   return t ? { ...t, kodePesanan: normalKode(referensi.slice(0, referensi.lastIndexOf("-"))), lewatWaktu: t.kedaluwarsaPada.getTime() <= Date.now() } : null;
+}
+
+/** Pemegang akses pesanan itu, atau admin. Referensi berbentuk <KODE>-<urutan>. */
+async function bolehSimulasi(pemesan: Pemesan, referensi: string): Promise<boolean> {
+  if (punyaIzin(pemesan.aktor, "audit:lihat")) return true;
+  try {
+    await wajibAksesPesanan(pemesan, referensi.slice(0, referensi.lastIndexOf("-")));
+    return true;
+  } catch (e) {
+    if (e instanceof GalatAksesPesanan) return false;
+    throw e;
+  }
 }
 
 const skemaTindakan = z.object({
@@ -47,10 +64,12 @@ export type HasilSimulasi = {
  * - `gagal`: pembayaran ditolak;
  * - `notifikasi_ganda`: notifikasi untuk keadaan sekarang dikirim dua kali (Aturan 4).
  */
-export async function simulasikan(referensi: unknown, masukan: unknown): Promise<HasilSimulasi> {
+export async function simulasikan(pemesan: Pemesan, referensi: unknown, masukan: unknown): Promise<HasilSimulasi> {
   if (!pembayaranTiruanAktif()) throw new GalatAturan("Gateway tiruan tidak aktif.");
   const { tindakan } = urai(skemaTindakan, masukan);
   if (typeof referensi !== "string" || !POLA_REFERENSI.test(referensi)) throw new GalatTidakDitemukan("Transaksi");
+  // Dijawab sama dengan transaksi yang tidak ada, supaya kode booking tidak bisa ditebak-tebak dari sini.
+  if (!(await bolehSimulasi(pemesan, referensi))) throw new GalatTidakDitemukan("Transaksi");
 
   let status: StatusGateway | null;
   if (tindakan === "bayar") status = await bayarDiGatewayTiruan(referensi);

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { lingkunganMidtrans } from "@/server/adapter";
 import { buatGerbangMidtrans, type KonfigMidtrans } from "@/server/adapter/midtrans";
 import { GalatGateway, GalatTandaTangan, type GerbangPembayaran, type MetodeWeb, type PermintaanTransaksi, type StatusGateway } from "@/server/adapter/pembayaran";
 
@@ -150,6 +151,30 @@ describe("P-06 Midtrans: membuat gerbang", () => {
     }
     // Spasi atau baris baru di ujung (salah salin dari .env) tidak membuat kunci sandbox ditolak.
     expect(() => buatGerbangMidtrans({ serverKey: `  ${KUNCI}\n` })).not.toThrow();
+  });
+
+  it("P-06: mode produksi hanya aktif bila diminta dengan tegas, memakai alamat produksi, dan menolak kunci sandbox", async () => {
+    const KUNCI_PRODUKSI = "Mid-server-KUNCI_PRODUKSI_PALSU_UNTUK_TES";
+    // Tanpa pilihan lingkungan, kunci produksi tetap ditolak (tes di atas). Dengan lingkungan produksi, kunci sandbox ditolak.
+    for (const serverKey of [KUNCI, "sb-mid-server-KUNCI_PALSU_UNTUK_TES", "pendek", ""]) {
+      expect(() => buatGerbangMidtrans({ serverKey, lingkungan: "produksi" })).toThrow(/butuh server key produksi/);
+    }
+    expect(() => buatGerbangMidtrans({ serverKey: KUNCI_PRODUKSI, lingkungan: "uji" as never })).toThrow(/sandbox.*produksi/);
+
+    const { gerbang, panggilan } = pasang((p) => (p.url.includes("/snap/") ? snapBerhasil(p) : json(404, { status_code: "404" })), { serverKey: KUNCI_PRODUKSI, lingkungan: "produksi" });
+    await gerbang.buatTransaksi(permintaan());
+    await gerbang.cekStatus(REFERENSI);
+    expect(panggilan.map((p) => p.url)).toEqual(["https://app.midtrans.com/snap/v1/transactions", `https://api.midtrans.com/v2/${REFERENSI}/status`]);
+    expect(panggilan.every((p) => !p.url.includes("sandbox"))).toBe(true);
+    expect(new Headers(panggilan[0]!.init.headers).get("authorization")).toBe(`Basic ${Buffer.from(`${KUNCI_PRODUKSI}:`).toString("base64")}`);
+  });
+
+  it("P-06: MIDTRANS_LINGKUNGAN kosong berarti sandbox; salah ketik ditolak, tidak diam-diam menjadi salah satunya", () => {
+    expect(lingkunganMidtrans(undefined)).toBe("sandbox");
+    expect(lingkunganMidtrans("")).toBe("sandbox");
+    expect(lingkunganMidtrans(" Sandbox ")).toBe("sandbox");
+    expect(lingkunganMidtrans("produksi")).toBe("produksi");
+    for (const salah of ["production", "prod", "live", "1"]) expect(() => lingkunganMidtrans(salah)).toThrow(/tidak dikenal/);
   });
 
   it("P-06: urlNotifikasi harus satu alamat http(s) yang utuh", () => {

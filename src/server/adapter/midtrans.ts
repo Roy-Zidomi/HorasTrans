@@ -1,5 +1,6 @@
 /**
- * Gateway pembayaran Midtrans, HANYA mode sandbox (P-06).
+ * Gateway pembayaran Midtrans (P-06). Bawaannya sandbox; mode produksi hanya aktif bila diminta
+ * dengan tegas (`lingkungan: "produksi"`, dari MIDTRANS_LINGKUNGAN=produksi) DAN kuncinya bukan kunci sandbox.
  *
  * - `buatTransaksi` memakai Snap: penumpang dialihkan ke halaman pembayaran Midtrans.
  * - `cekStatus` dan `tutup` memakai Core API (`/v2/{order_id}/status` dan `/v2/{order_id}/expire`).
@@ -7,7 +8,9 @@
  *
  * Semua alamat, nama field, dan rumus di sini diambil dari dokumentasi resmi Midtrans. Ringkasannya,
  * berikut URL sumber dan butir yang belum terverifikasi, ada di docs/rujukan/midtrans.md.
- * Adapter ini BELUM pernah dijalankan terhadap sandbox sungguhan: tesnya memakai `fetch` tiruan.
+ * Adapter ini BELUM pernah dijalankan terhadap Midtrans sungguhan, sandbox maupun produksi: tesnya
+ * memakai `fetch` tiruan. Sebelum menerima uang, jalankan satu putaran penuh di sandbox (B4 di
+ * docs/DAFTAR-PERIKSA-RILIS.md).
  *
  * Server key dan kunci tanda tangan tidak pernah masuk ke pesan galat, dan berkas ini tidak menulis log.
  */
@@ -22,9 +25,13 @@ import {
   type StatusGateway,
 } from "./pembayaran";
 
+export type LingkunganMidtrans = "sandbox" | "produksi";
+
 export type KonfigMidtrans = {
-  /** Server key sandbox; dipakai untuk autentikasi semua panggilan API. */
+  /** Server key lingkungan yang dipilih; dipakai untuk autentikasi semua panggilan API. */
   serverKey: string;
+  /** Bawaan "sandbox". "produksi" berarti uang sungguhan berpindah. */
+  lingkungan?: LingkunganMidtrans;
   /**
    * Signature Secret Key untuk memeriksa `signature_key` notifikasi. Sejak 28 Oktober 2026 kunci ini
    * terpisah dari server key (https://docs.midtrans.com/docs/access-keys). Bila kosong, server key yang
@@ -43,19 +50,26 @@ export type KonfigMidtrans = {
 // ---------------------------------------------------------------------------
 
 /**
- * Alamat sandbox. Alamat produksi sama tanpa ".sandbox" dan SENGAJA tidak ada di berkas ini.
+ * Alamat tiap lingkungan. Produksi sama dengan sandbox tanpa ".sandbox" ("Replace API domain
+ * destination to Production API on Backend by removing `.sandbox` from the domain",
+ * https://docs.midtrans.com/docs/switching-to-production-mode).
  * Sumber: https://docs.midtrans.com/docs/snap-snap-integration-guide (Snap) dan
  * https://docs.midtrans.com/docs/transaction-status-cycle ("API Base URL", Core API).
  */
-const URL_SNAP = "https://app.sandbox.midtrans.com/snap/v1/transactions";
-const URL_CORE = "https://api.sandbox.midtrans.com/v2";
+const ALAMAT: Record<LingkunganMidtrans, { snap: string; core: string }> = {
+  sandbox: { snap: "https://app.sandbox.midtrans.com/snap/v1/transactions", core: "https://api.sandbox.midtrans.com/v2" },
+  produksi: { snap: "https://app.midtrans.com/snap/v1/transactions", core: "https://api.midtrans.com/v2" },
+};
 
 /**
  * Awalan server key sandbox. Dokumentasi hanya menunjukkannya lewat contoh ("if your Server Key is
  * SB-Mid-server-abc123cde456", https://docs.midtrans.com/docs/api-authorization-headers), bukan sebagai
- * aturan tertulis. Kunci tanpa awalan ini ditolak supaya kunci produksi tidak terpakai tanpa sengaja.
+ * aturan tertulis. Di lingkungan sandbox, kunci tanpa awalan ini ditolak supaya kunci produksi tidak
+ * terpakai tanpa sengaja; di lingkungan produksi, kunci berawalan "SB-" ditolak supaya tiket tidak
+ * terbit dari pembayaran sandbox yang tidak membawa uang.
  */
 const AWALAN_KUNCI_SANDBOX = "SB-Mid-server-";
+const AWALAN_SANDBOX = "SB-";
 
 const BATAS_WAKTU_MS = 10_000;
 
@@ -304,9 +318,15 @@ type Jawaban = { http: number; isi: Record<string, unknown> | null };
 
 export function buatGerbangMidtrans(konfig: KonfigMidtrans): GerbangPembayaran {
   const serverKey = typeof konfig.serverKey === "string" ? konfig.serverKey.trim() : "";
-  if (!serverKey.startsWith(AWALAN_KUNCI_SANDBOX) || serverKey.length === AWALAN_KUNCI_SANDBOX.length) {
-    throw new Error(`Server key Midtrans harus kunci sandbox (berawalan "${AWALAN_KUNCI_SANDBOX}"). Adapter ini tidak melayani mode produksi.`);
+  const lingkungan = konfig.lingkungan ?? "sandbox";
+  if (lingkungan !== "sandbox" && lingkungan !== "produksi") throw new Error('Lingkungan Midtrans harus "sandbox" atau "produksi".');
+  if (lingkungan === "sandbox" && (!serverKey.startsWith(AWALAN_KUNCI_SANDBOX) || serverKey.length === AWALAN_KUNCI_SANDBOX.length)) {
+    throw new Error(`Server key Midtrans harus kunci sandbox (berawalan "${AWALAN_KUNCI_SANDBOX}"). Untuk menerima uang sungguhan, pilih lingkungan produksi dengan sengaja.`);
   }
+  if (lingkungan === "produksi" && (serverKey.length < 12 || serverKey.toUpperCase().startsWith(AWALAN_SANDBOX))) {
+    throw new Error(`Lingkungan Midtrans produksi butuh server key produksi; kunci sandbox (berawalan "${AWALAN_SANDBOX}") ditolak.`);
+  }
+  const { snap: URL_SNAP, core: URL_CORE } = ALAMAT[lingkungan];
   const kunciKhusus = daftarKunci(konfig.kunciTandaTangan);
   const kunciPeriksa = kunciKhusus.length > 0 ? kunciKhusus : [serverKey];
   const urlNotifikasi = bacaUrlNotifikasi(konfig.urlNotifikasi);

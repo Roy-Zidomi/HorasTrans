@@ -243,6 +243,8 @@ describe("O-07 refund", () => {
       status: "menunggu",
       metodeAsal: "qris",
       referensiAsal: p.referensi,
+      // Dibayar lewat gateway tiruan: keuangan diperingatkan bahwa tidak ada uang yang perlu dikirim.
+      tanpaUang: true,
       saluran: null,
     });
     const id = daftar.baris[0]!.id;
