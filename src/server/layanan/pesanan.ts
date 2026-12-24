@@ -9,42 +9,29 @@
  * - ATURAN 8: tamu wajib mengisi email dan nomor telepon; akun memakai data profilnya.
  * - ATURAN 9: tamu membuka pesanan dengan kode booking + email atau telepon, dengan batas percobaan.
  */
-import { randomInt } from "node:crypto";
 import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { db, KODE_PG, sebagaiGalatPg, type Tx } from "@/db/klien";
-import { kursi, pembayaran, pengguna, peristiwaPesanan, pesanan, refund, tiket, titikNaik, type AlasanRefund, type Pesanan, type StatusPesanan } from "@/db/skema";
+import { pembayaran, pengguna, peristiwaPesanan, pesanan, refund, tiket, type AlasanRefund, type Pesanan, type StatusPesanan } from "@/db/skema";
 import { GalatAkses, GalatAksesPesanan, GalatAplikasi, GalatAturan, GalatKursiDiambil, GalatValidasi, type GalatKolom } from "@/lib/galat";
-import { MAKS_PENUMPANG, statusJual } from "@/lib/penjualan";
-import { ABJAD_KODE, normalKode, PANJANG_KODE } from "@/lib/pesanan";
+import { MAKS_PENUMPANG } from "@/lib/penjualan";
+import { normalKode } from "@/lib/pesanan";
 import { hitungRefund, tulisTingkat, type TingkatRefund } from "@/lib/refund";
 import { formatRupiah } from "@/lib/uang";
-import { formatTanggal, tambahMenit, tanggalWib } from "@/lib/waktu";
+import { tambahMenit } from "@/lib/waktu";
 import { gerbangBernama } from "../adapter";
 import { catatPercobaan, hapusJatah, periksaJatah, tulisTunggu } from "../auth/batas-laju";
 import { hashToken, samaAman, tokenAcak } from "../auth/token";
-import { email as skemaEmail, idPilihan, telepon as skemaTelepon, urai, z } from "../validasi";
+import { email as skemaEmail, idPilihan, namaOrang, telepon as skemaTelepon, urai, z } from "../validasi";
 import { akunPenumpang, wajibAksesPesanan, type BuktiAkses, type Pemesan } from "./akses";
-import { prosesKabar } from "./pembayaran";
+import { pembayaranPokok, prosesKabar } from "./pembayaran";
+import { kodeBookingBaru, siapkanPenjualan } from "./jual";
 import { muatRincian, type RincianPesanan } from "./rincian";
 import { aturanJual, jamBasisData, kunciPemesan, kunciPerjalanan, kursiBentrok, kursiDipegang, lepasKunciPerjalanan, muatRuas } from "./ruas";
 import { tautanCocok, uraiTautan } from "../tiket/tautan";
-import { tarifBerlaku } from "./tarif";
 
 // ---------------------------------------------------------------------------
 // Membuat pesanan
 // ---------------------------------------------------------------------------
-
-/** Huruf dari bahasa apa pun, spasi, dan tanda yang lazim di nama: titik, koma, apostrof, tanda hubung. */
-const POLA_NAMA = /^[\p{L}\p{M}][\p{L}\p{M} .,'’-]*$/u;
-
-const namaOrang = (label: string) =>
-  z
-    .string({ error: `${label} wajib diisi.` })
-    .trim()
-    .min(2, `${label} minimal 2 huruf.`)
-    .max(80, `${label} maksimal 80 karakter.`)
-    .regex(POLA_NAMA, `${label} hanya boleh berisi huruf, spasi, titik, dan tanda hubung.`)
-    .transform((v) => v.replace(/\s+/g, " "));
 
 const skemaKontakTamu = z.object({ nama: namaOrang("Nama pemesan"), email: skemaEmail, telepon: skemaTelepon });
 
@@ -109,17 +96,6 @@ async function tentukanKontak(pemesan: Pemesan, kontak: unknown): Promise<{ kont
   return { kontak: { nama: profil.nama, email: profil.email, telepon: hasil.data }, penggunaId: akun.id, teleponBaru: true };
 }
 
-function kodeBaru(): string {
-  let kode = "";
-  for (let i = 0; i < PANJANG_KODE; i++) kode += ABJAD_KODE[randomInt(ABJAD_KODE.length)];
-  return kode;
-}
-
-const PESAN_TUTUP = {
-  sudah_berangkat: "Bus sudah berangkat dari kota naik. Pilih keberangkatan lain.",
-  tutup_web: "Penjualan di web untuk keberangkatan ini sudah ditutup. Tiket masih bisa dibeli di loket selama kursi tersedia.",
-} as const;
-
 async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof skemaPesan>, siapa: Awaited<ReturnType<typeof tentukanKontak>>, opsi: { sekarang?: Date }): Promise<PesananDibuat> {
   const { kontak, penggunaId } = siapa;
 
@@ -147,42 +123,13 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
   await kunciPerjalanan(tx, data.perjalananId);
   const sekarang = opsi.sekarang ?? (await jamBasisData(tx));
 
-  const ruas = await muatRuas(tx, data.perjalananId, data.urutanNaik, data.urutanTurun);
-  if (!ruas) throw new GalatAturan("Perjalanan ini tidak ditemukan. Cari lagi dari halaman awal.");
-  if (ruas.statusPerjalanan !== "terjadwal") throw new GalatAturan("Perjalanan ini dibatalkan. Pilih keberangkatan lain.");
-  if (!ruas.kotaNaik.aktif || !ruas.kotaTurun.aktif) throw new GalatAturan("Kota naik atau kota turun ini sedang tidak dilayani.");
-
-  const { aturan, hariMasaJual } = await aturanJual(tx, ruas.kotaNaik.id, ruas.kotaTurun.id);
-  const jual = statusJual({ sekarang, berangkatPada: ruas.berangkatPada, menitTutupWeb: aturan.menitTutupPenjualanWeb, hariMasaJual });
-  if (!jual.bisa) {
-    throw new GalatAturan(
-      jual.alasan === "belum_dibuka"
-        ? `Tiket untuk tanggal ini baru dijual mulai ${formatTanggal(jual.dibukaPada ?? tanggalWib(ruas.berangkatPada))}.`
-        : PESAN_TUTUP[jual.alasan],
-    );
-  }
-
-  const titik = await tx
-    .select({ id: titikNaik.id, kotaId: titikNaik.kotaId, aktif: titikNaik.aktif })
-    .from(titikNaik)
-    .where(inArray(titikNaik.id, [data.titikNaikId, data.titikTurunId]));
-  const naik = titik.find((t) => t.id === data.titikNaikId);
-  const turun = titik.find((t) => t.id === data.titikTurunId);
-  const kolom: GalatKolom = {};
-  if (!naik || !naik.aktif || naik.kotaId !== ruas.kotaNaik.id) kolom.titikNaikId = [`Pilih titik naik di ${ruas.kotaNaik.nama}.`];
-  if (!turun || !turun.aktif || turun.kotaId !== ruas.kotaTurun.id) kolom.titikTurunId = [`Pilih titik turun di ${ruas.kotaTurun.nama}.`];
-  if (Object.keys(kolom).length > 0) throw new GalatValidasi(kolom);
-
-  const ada = await tx
-    .select({ nomor: kursi.nomor })
-    .from(kursi)
-    .where(and(eq(kursi.denahId, ruas.denahId), inArray(kursi.nomor, nomor)));
-  if (ada.length !== nomor.length) throw new GalatValidasi({ penumpang: ["Ada kursi yang tidak ada di bus ini. Pilih ulang kursi."] });
-
-  // ATURAN 6: harga dari tabel tarif pada tanggal berangkat di kota naik, dihitung di server.
-  const tarif = await tarifBerlaku(tx, { kotaAsalId: ruas.kotaNaik.id, kotaTujuanId: ruas.kotaTurun.id, kelasId: ruas.kelasId, tanggal: tanggalWib(ruas.berangkatPada) });
-  if (!tarif) throw new GalatAturan("Tarif untuk ruas ini belum tersedia. Pilih keberangkatan lain.");
-  const subtotal = tarif.harga * nomor.length;
+  const { aturan, hargaPerKursi } = await siapkanPenjualan(
+    tx,
+    { perjalananId: data.perjalananId, urutanNaik: data.urutanNaik, urutanTurun: data.urutanTurun, titikNaikId: data.titikNaikId, titikTurunId: data.titikTurunId, kursi: nomor },
+    sekarang,
+    "web",
+  );
+  const subtotal = hargaPerKursi * nomor.length;
   const biayaLayanan = 0;
   const total = subtotal + biayaLayanan;
   if (data.totalDilihat !== total) {
@@ -223,8 +170,7 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
   const bentrok = await kursiBentrok(tx, { perjalananId: data.perjalananId, urutanNaik: data.urutanNaik, urutanTurun: data.urutanTurun, kursi: nomor });
   if (bentrok.length > 0) throw new GalatKursiDiambil(bentrok);
 
-  let kode = kodeBaru();
-  for (let i = 0; i < 5 && (await tx.$count(pesanan, eq(pesanan.kodeBooking, kode))) > 0; i++) kode = kodeBaru();
+  const kode = await kodeBookingBaru(tx);
   const batasBayarPada = tambahMenit(sekarang, aturan.menitKunciKursi);
 
   const [baru] = await tx
@@ -261,7 +207,7 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
       urutanNaik: data.urutanNaik,
       urutanTurun: data.urutanTurun,
       namaPenumpang: p.nama,
-      harga: tarif.harga,
+      harga: hargaPerKursi,
       // ATURAN 10: isi QR adalah token acak, tanpa data pribadi.
       tokenQr: tokenAcak(16),
       status: "terkunci" as const,
@@ -404,7 +350,9 @@ export async function bukaPesananTamu(masukan: unknown, konteks: { ip: string | 
   await catatPercobaan(db, kunciIp, BATAS_CEK_IP);
 
   const [p] = await db.select().from(pesanan).where(eq(pesanan.kodeBooking, kode));
-  const cocok = p ? samaAman(pakaiEmail ? p.email : p.telepon, kontak.data) : false;
+  // Pesanan loket boleh tanpa email; pesanan seperti itu hanya bisa dibuka dengan nomor teleponnya.
+  const tercatat = p ? (pakaiEmail ? p.email : p.telepon) : null;
+  const cocok = tercatat ? samaAman(tercatat, kontak.data) : false;
   if (!p || !cocok) {
     // Dihitung juga untuk kode yang tidak ada, supaya jawabannya tidak membedakan keduanya.
     await catatPercobaan(db, kunciKode, BATAS_CEK_KODE);
@@ -611,12 +559,7 @@ export async function batalkanPesanan(pemesan: Pemesan, kode: unknown, masukan: 
     if (r.nilai !== nilaiDisetujui) {
       throw new GalatAplikasi("REFUND_BERUBAH", `Nilai refund sekarang ${formatRupiah(r.nilai)} (${r.persen}%). Periksa lagi sebelum menyetujui pembatalan.`);
     }
-    const [lunas] = await tx
-      .select({ id: pembayaran.id })
-      .from(pembayaran)
-      .where(and(eq(pembayaran.pesananId, p.id), eq(pembayaran.status, "lunas"), sql`NOT EXISTS (SELECT 1 FROM refund r WHERE r.pembayaran_id = "pembayaran"."id")`))
-      .orderBy(desc(pembayaran.lunasPada))
-      .limit(1);
+    const lunas = await pembayaranPokok(tx, p.id);
     if (!lunas) throw new Error(`Pesanan ${p.kodeBooking} berstatus terbit tanpa pembayaran lunas.`);
 
     // Kursi dijual lagi dan QR tidak berlaku (diagram PRD "Dibatalkan").

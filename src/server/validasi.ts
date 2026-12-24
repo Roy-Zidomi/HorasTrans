@@ -80,6 +80,19 @@ export const telepon = z
   .transform((v) => (v.startsWith("0") ? `+62${v.slice(1)}` : v.startsWith("62") ? `+${v}` : v))
   .refine((v) => /^\+628\d{7,12}$/.test(v), "Nomor telepon belum benar, misalnya 0812 3456 7890.");
 
+/** Huruf dari bahasa apa pun, spasi, dan tanda yang lazim di nama: titik, koma, apostrof, tanda hubung. */
+const POLA_NAMA = /^[\p{L}\p{M}][\p{L}\p{M} .,'’-]*$/u;
+
+/** Nama orang (pemesan atau penumpang): 2 sampai 80 karakter, spasi berlebih dirapikan. */
+export const namaOrang = (label: string) =>
+  z
+    .string({ error: `${label} wajib diisi.` })
+    .trim()
+    .min(2, `${label} minimal 2 huruf.`)
+    .max(80, `${label} maksimal 80 karakter.`)
+    .regex(POLA_NAMA, `${label} hanya boleh berisi huruf, spasi, titik, dan tanda hubung.`)
+    .transform((v) => v.replace(/\s+/g, " "));
+
 /** Id yang datang dari klien tidak dipercaya tipenya; pastikan bilangan bulat positif. */
 export function sebagaiId(nilai: unknown): number {
   return urai(idData, nilai);

@@ -103,8 +103,15 @@ export type HasilCari = {
 const naik = alias(perjalananKota, "naik");
 const turun = alias(perjalananKota, "turun");
 
+/**
+ * Kanal menentukan batas penjualan yang ditampilkan: web tutup beberapa menit sebelum berangkat,
+ * loket menjual sampai bus meninggalkan kota naik (PRD "Batas penjualan"). Ini hanya tampilan;
+ * yang memutuskan boleh tidaknya menjual adalah layanan pesanan dan layanan loket.
+ */
+export type OpsiCari = { sekarang?: Date; kanal?: "web" | "loket" };
+
 /** P-01 dan P-02: keberangkatan untuk asal, tujuan, tanggal, dan jumlah penumpang. */
-export async function cariPerjalanan(masukan: unknown, opsi: { sekarang?: Date } = {}): Promise<HasilCari> {
+export async function cariPerjalanan(masukan: unknown, opsi: OpsiCari = {}): Promise<HasilCari> {
   const data = urai(skemaCari, masukan);
   const sekarang = opsi.sekarang ?? new Date();
 
@@ -177,7 +184,7 @@ export async function cariPerjalanan(masukan: unknown, opsi: { sekarang?: Date }
   for (const b of baris) {
     // Pasangan kota tanpa tarif belum bisa dijual.
     if (b.harga == null || !b.berangkatPada || !b.tibaPada) continue;
-    const jual = statusJual({ sekarang, berangkatPada: b.berangkatPada, menitTutupWeb: aturan.menitTutupPenjualanWeb, hariMasaJual });
+    const jual = statusJual({ sekarang, berangkatPada: b.berangkatPada, menitTutupWeb: opsi.kanal === "loket" ? 0 : aturan.menitTutupPenjualanWeb, hariMasaJual });
     const cukup = b.sisaKursi >= data.penumpang;
     semua.push({
       perjalananId: b.perjalananId,
@@ -239,7 +246,7 @@ export type RincianRuas = {
 };
 
 /** Null bila perjalanan atau ruasnya tidak ada. */
-export async function rincianRuas(masukan: unknown, opsi: { sekarang?: Date } = {}): Promise<RincianRuas | null> {
+export async function rincianRuas(masukan: unknown, opsi: OpsiCari = {}): Promise<RincianRuas | null> {
   const hasil = skemaRuas.safeParse(masukan);
   if (!hasil.success) return null;
   const { perjalananId, urutanNaik, urutanTurun } = hasil.data;
@@ -264,7 +271,7 @@ export async function rincianRuas(masukan: unknown, opsi: { sekarang?: Date } = 
       .orderBy(asc(perjalananKota.urutan)),
   ]);
 
-  const jual = statusJual({ sekarang, berangkatPada: ruas.berangkatPada, menitTutupWeb: aturan.menitTutupPenjualanWeb, hariMasaJual });
+  const jual = statusJual({ sekarang, berangkatPada: ruas.berangkatPada, menitTutupWeb: opsi.kanal === "loket" ? 0 : aturan.menitTutupPenjualanWeb, hariMasaJual });
   const bisaDipesan =
     jual.bisa &&
     ruas.statusPerjalanan === "terjadwal" &&
