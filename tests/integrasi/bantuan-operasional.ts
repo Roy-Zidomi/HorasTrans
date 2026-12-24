@@ -73,3 +73,14 @@ export async function tugaskan(kru: Aktor, perjalananId: number): Promise<void> 
 export async function pesanUntuk(tujuan: string) {
   return db.select().from(pesanTiruan).where(eq(pesanTiruan.tujuan, tujuan)).orderBy(asc(pesanTiruan.id));
 }
+
+/** Nama batasan basis data yang menolak sebuah aksi; gagal bila aksinya justru berhasil. */
+export async function batasanDari(aksi: () => Promise<unknown>): Promise<string | undefined> {
+  try {
+    await aksi();
+  } catch (e) {
+    const galat = e as { cause?: { constraint_name?: string }; constraint_name?: string };
+    return galat.cause?.constraint_name ?? galat.constraint_name;
+  }
+  throw new Error("Aksi seharusnya ditolak basis data, tetapi berhasil.");
+}
