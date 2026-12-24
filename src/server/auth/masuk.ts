@@ -7,7 +7,7 @@
  * jadi tidak ada jalan masuk yang melewati verifikasi dua langkah.
  */
 import { randomInt } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db/klien";
 import { kodePemulihan, pengguna, tantanganMasuk, type Pengguna } from "@/db/skema";
 import { GalatAturan, GalatValidasi } from "@/lib/galat";
@@ -15,7 +15,7 @@ import { catatAudit } from "../audit";
 import { PERAN_STAF, type Aktor } from "../izin";
 import { urai, z } from "../validasi";
 import { catatPercobaan, hapusJatah, periksaJatah, tulisTunggu, type AturanJatah } from "./batas-laju";
-import { dekripsi, enkripsi } from "./enkripsi";
+import { dekripsi, enkripsi, sidikBerkunci } from "./enkripsi";
 import { cocokSandi, hashSandi, PANJANG_SANDI_MAKS, PANJANG_SANDI_MIN } from "./sandi";
 import { hashToken, tokenAcak } from "./token";
 import { buatRahasiaTotp, cocokTotp, formatRahasia, uriTotp } from "./totp";
@@ -267,11 +267,17 @@ function normalKodePemulihan(kode: string): string | null {
   return bersih.length === 10 ? `${bersih.slice(0, 5)}-${bersih.slice(5)}` : null;
 }
 
-/** Mengganti semua kode pemulihan akun dengan yang baru. Hanya hash yang disimpan. */
+/**
+ * Kode pemulihan hanya 10 karakter (50 bit): SHA-256 polos atasnya bisa ditebak-coba dari salinan
+ * basis data. Yang disimpan adalah sidik berkunci, digarami dengan id akunnya.
+ */
+const sidikKodePemulihan = (penggunaId: string, kode: string) => sidikBerkunci("kode-pemulihan", `${penggunaId}:${kode}`);
+
+/** Mengganti semua kode pemulihan akun dengan yang baru. Hanya sidiknya yang disimpan. */
 export async function terbitkanKodePemulihan(tx: Tx, penggunaId: string): Promise<string[]> {
   const kode = Array.from({ length: JUMLAH_KODE_PEMULIHAN }, buatKodePemulihan);
   await tx.delete(kodePemulihan).where(eq(kodePemulihan.penggunaId, penggunaId));
-  await tx.insert(kodePemulihan).values(kode.map((k) => ({ penggunaId, kodeHash: hashToken(k) })));
+  await tx.insert(kodePemulihan).values(kode.map((k) => ({ penggunaId, kodeHash: sidikKodePemulihan(penggunaId, k) })));
   return kode;
 }
 
@@ -328,7 +334,13 @@ export async function verifikasiKode(token: string, masukan: unknown, konteks: K
             .update(kodePemulihan)
             .set({ dipakaiPada: sql`now()` })
             .where(
-              and(eq(kodePemulihan.penggunaId, akun.id), eq(kodePemulihan.kodeHash, hashToken(pemulihan)), isNull(kodePemulihan.dipakaiPada)),
+              and(
+                eq(kodePemulihan.penggunaId, akun.id),
+                // Kode yang terbit sebelum sidik berkunci dipakai masih tersimpan sebagai SHA-256 polos;
+                // kode itu tetap berlaku sekali dan hilang saat kode pemulihan diterbitkan ulang.
+                inArray(kodePemulihan.kodeHash, [sidikKodePemulihan(akun.id, pemulihan), hashToken(pemulihan)]),
+                isNull(kodePemulihan.dipakaiPada),
+              ),
             )
             .returning({ id: kodePemulihan.id })
         : [];

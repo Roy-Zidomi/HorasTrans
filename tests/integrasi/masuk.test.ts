@@ -2,6 +2,7 @@
  * Login staf dan verifikasi dua langkah (PRD "Kebutuhan nonfungsional: Keamanan", O-08).
  * Sesi hanya bisa dibuat dengan menukar tantangan yang sudah lulus langkah kedua.
  */
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db/klien";
@@ -136,6 +137,13 @@ describe("Verifikasi dua langkah staf", () => {
     expect(dekripsi(baris!.totpRahasia!)).toBe(keadaan!.totp!.rahasia);
     const tersimpan = await db.select().from(kodePemulihan);
     expect(tersimpan.map((k) => k.kodeHash)).not.toContain(kode[0]);
+    // Audit temuan 15: bukan SHA-256 polos, yang bisa ditebak-coba dari salinan basis data (kodenya hanya 50 bit).
+    const polos = kode.map((k) => createHash("sha256").update(k).digest("hex"));
+    expect(tersimpan).toHaveLength(8);
+    for (const k of tersimpan) {
+      expect(k.kodeHash).toMatch(/^h2:[0-9a-f]{64}$/);
+      expect(polos).not.toContain(k.kodeHash.slice(3));
+    }
     expect(baris!.masukTerakhirPada).not.toBeNull();
   });
 
@@ -225,6 +233,30 @@ describe("Verifikasi dua langkah staf", () => {
     expect(await galatDari(() => verifikasiKode(kedua.token, { kode: kode[0]! }, IP))).toBeInstanceOf(GalatValidasi);
     const catatan = await db.select().from(logAudit).where(eq(logAudit.aksi, "keamanan"));
     expect(catatan.map((c) => c.ringkasan).join(" ")).toMatch(/masuk memakai kode pemulihan/);
+  });
+
+  it("audit temuan 15: sidik kode pemulihan digarami per akun, dan kode lama ber-SHA-256 polos masih bisa dipakai sekali", async () => {
+    const staf = await buatStaf();
+    const { kode } = await daftarTotp();
+    // Sidik akun ini disalin ke akun lain (misalnya lewat basis data yang bocor lalu ditulis ulang):
+    // kode yang sama tidak membuka akun lain, karena sidiknya digarami id akun.
+    const lain = await buatStaf({ email: "staf.lain@tes.lokal" });
+    const [asal] = await db.select().from(pengguna).where(eq(pengguna.id, staf.id));
+    await db.update(pengguna).set({ totpRahasia: asal!.totpRahasia, totpAktifPada: new Date() }).where(eq(pengguna.id, lain.id));
+    const milik = await db.select().from(kodePemulihan).where(eq(kodePemulihan.penggunaId, staf.id));
+    await db.insert(kodePemulihan).values(milik.map((k) => ({ penggunaId: lain.id, kodeHash: k.kodeHash })));
+    const coba = await mulaiMasuk({ email: lain.email, sandi: SANDI }, IP);
+    expect(await galatDari(() => verifikasiKode(coba.token, { kode: kode[0]! }, IP))).toBeInstanceOf(GalatValidasi);
+    expect((await db.select().from(kodePemulihan).where(eq(kodePemulihan.penggunaId, lain.id))).every((k) => k.dipakaiPada === null)).toBe(true);
+
+    // Kode yang terbit sebelum perubahan ini (SHA-256 polos) tetap membuka akun, sekali.
+    const lama = "ABCDE-23456";
+    await db.insert(kodePemulihan).values({ penggunaId: staf.id, kodeHash: createHash("sha256").update(lama).digest("hex") });
+    const masuk = await mulaiMasuk({ email: staf.email, sandi: SANDI }, IP);
+    await verifikasiKode(masuk.token, { kode: lama }, IP);
+    expect(await tukarTantangan(masuk.token, IP)).not.toBeNull();
+    const lagi = await mulaiMasuk({ email: staf.email, sandi: SANDI }, IP);
+    expect(await galatDari(() => verifikasiKode(lagi.token, { kode: lama }, IP))).toBeInstanceOf(GalatValidasi);
   });
 
   it("akun baru dari admin harus mengganti sandi sementara sebelum mendaftarkan TOTP", async () => {

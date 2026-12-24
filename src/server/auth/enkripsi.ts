@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
 /**
  * Enkripsi AES-256-GCM untuk rahasia yang harus bisa dibaca lagi (rahasia TOTP).
@@ -10,6 +10,15 @@ function kunci(): Buffer {
   const k = Buffer.from(mentah, "base64");
   if (k.length !== 32) throw new Error("KUNCI_ENKRIPSI harus 32 byte dalam base64 (openssl rand -base64 32).");
   return k;
+}
+
+/**
+ * Sidik berkunci (HMAC-SHA256) untuk rahasia pendek yang hanya perlu dicocokkan, tidak dibaca lagi.
+ * Berbeda dari SHA-256 biasa, sidik ini tidak bisa ditebak-coba dari salinan basis data saja:
+ * penebaknya juga harus memegang KUNCI_ENKRIPSI. `tujuan` memisahkan satu pemakaian dari yang lain.
+ */
+export function sidikBerkunci(tujuan: string, nilai: string): string {
+  return `h2:${createHmac("sha256", kunci()).update(`${tujuan}:${nilai}`).digest("hex")}`;
 }
 
 export function enkripsi(teks: string): string {
