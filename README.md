@@ -2,11 +2,12 @@
 
 Aplikasi web pemesanan tiket bus untuk satu perusahaan otobus: Kualanamu, Medan, Sidikalang, dan Dolok Sanggul, kursi dijual per ruas. Dibangun bertahap dari [docs/PRD.docx](docs/PRD.docx) (salinan Markdown: [docs/PRD.md](docs/PRD.md)).
 
-**Tahap 1 (Fondasi) dan Tahap 2 (Penjualan web) selesai.** Penumpang bisa mencari jadwal, memilih kursi per ruas, memesan sebagai tamu atau dengan akun, membayar, menerima e-tiket, membuka lagi pesanannya, dan membatalkannya dengan nilai refund yang terlihat lebih dulu. Admin mengelola semua data master lewat panel. Pembayaran dan pengiriman pesan memakai versi tiruan: tidak ada uang yang berpindah dan tidak ada pesan yang sampai ke orang. Layar loket, manifes, pindai QR, dan pengembalian dana ada di Tahap 3.
+**Tahap 1 (Fondasi), Tahap 2 (Penjualan web), dan Tahap 3 (Operasional) selesai.** Penumpang bisa mencari jadwal, memilih kursi per ruas, memesan sebagai tamu atau dengan akun, membayar, menerima e-tiket, membuka lagi pesanannya, dan membatalkannya dengan nilai refund yang terlihat lebih dulu. Petugas loket dan agen menjual tunai dari stok kursi yang sama dan mencetak tiket. Kru membuka manifes perjalanan yang ditugaskan kepadanya dan memindai QR dengan kamera ponsel. Admin mengelola data master, mengganti bus, dan membatalkan perjalanan. Keuangan mencatat refund dan setoran kas, lalu merekonsiliasi tiap hari. Pembayaran dan pengiriman pesan memakai versi tiruan: tidak ada uang yang berpindah dan tidak ada pesan yang sampai ke orang.
 
 - Rancangan, skema, dan celah PRD: [docs/RANCANGAN.md](docs/RANCANGAN.md)
 - Keputusan teknis: [docs/KEPUTUSAN.md](docs/KEPUTUSAN.md)
 - Uji beban 500 pengguna dan hasilnya: [docs/UJI-BEBAN.md](docs/UJI-BEBAN.md)
+- Simulasi satu hari penuh dan hasilnya: [docs/SIMULASI-HARI.md](docs/SIMULASI-HARI.md)
 - Rujukan Midtrans yang dipakai adapter: [docs/rujukan/midtrans.md](docs/rujukan/midtrans.md)
 
 ## Menjalankan di komputer sendiri
@@ -25,7 +26,7 @@ npm run worker       # di terminal kedua: lepas kunci kursi, cek pembayaran, kir
 
 `npm run db:seed` menampilkan email dan kata sandi acak tiap akun contoh **satu kali** di terminal. Catat yang Anda perlukan. Untuk mengulang dari awal: `npm run db:seed -- --ulang` (mengosongkan semua tabel lalu mengisi lagi).
 
-Yang sudah menjalankan Tahap 1: cukup `npm install`, `npm run siapkan` (menambah variabel baru tanpa mengubah yang lama), lalu `npm run db:migrate`.
+Yang sudah menjalankan tahap sebelumnya: cukup `npm install` (Tahap 3 menambah paket `jsqr`), `npm run siapkan` (menambah variabel baru tanpa mengubah yang lama), lalu `npm run db:migrate` (Tahap 3 menambah migrasi 0004 dan 0005). Tahap 3 tidak menambah variabel lingkungan.
 
 ### Mencoba penjualan web
 
@@ -57,7 +58,28 @@ Hal lain yang bisa dicoba:
 2. Pada login pertama, pindai kode QR dengan aplikasi autentikator (Google Authenticator, Microsoft Authenticator, Authy) dan masukkan 6 angkanya.
 3. Simpan delapan kode pemulihan yang ditampilkan. Kode itu tidak ditampilkan lagi.
 
-Akun loket, kru, dan keuangan bisa masuk dengan cara yang sama, tetapi layar kerjanya baru ada di Tahap 3; sekarang mereka ditolak dari panel admin.
+Akun loket, kru, dan keuangan masuk dengan cara yang sama, masing-masing dengan verifikasi dua langkahnya sendiri, lalu langsung dibawa ke layar kerjanya.
+
+### Mencoba layar operasional
+
+Urutan ini mengikuti satu tiket dari loket sampai rekonsiliasi. Tiap akun paling mudah dibuka di jendela peramban yang berbeda (atau jendela samaran), karena satu peramban hanya memegang satu sesi.
+
+| Langkah | Akun | Caranya |
+| --- | --- | --- |
+| Jual tunai | `loket@horastrans.test` | `/loket`: pilih asal, tujuan, dan tanggal hari ini, lalu "Pilih kursi". Pilih kursi, isi nama pembeli, nomor WhatsApp, nama penumpang, dan uang diterima, lalu "Terima uang dan terbitkan tiket". Kembalian tampil di panel hasil |
+| Cetak tiket | loket | "Cetak tiket" di panel hasil; satu lembar per penumpang dengan QR. Penjualan hari itu ada di tab "Penjualan saya" |
+| Kursi tertutup di web | tanpa akun | Cari ruas dan tanggal yang sama di `/`; kursi tadi tampil terisi |
+| Tugaskan kru | `admin@horastrans.test` | Menu Perjalanan, buka perjalanan tadi, centang "Kru Bus Contoh", "Simpan kru" |
+| Manifes | `kru@horastrans.test` | `/kru` menampilkan perjalanan yang ditugaskan. Manifesnya memuat penumpang naik dan turun di tiap kota, "Unduh CSV", dan "Cetak" |
+| Pindai QR | kru | "Pindai tiket", lalu "Nyalakan kamera" dan arahkan ke QR pada lembar tiket atau e-tiket. Memindai QR yang sama lagi ditolak dengan alasan "sudah dipakai". Pemindaian dibuka 6 jam sebelum berangkat |
+| Ganti bus | admin | Di halaman perjalanan: pilih "Bus pengganti", isi alasan, "Ganti bus". Untuk melihat penumpang yang belum mendapat kursi, buat dulu bus dengan denah yang lebih kecil di menu Armada dan jual kursi di baris yang tidak ada di denah itu |
+| Batalkan perjalanan | admin | Di halaman perjalanan: isi "Alasan pembatalan", "Batalkan perjalanan". Semua pesanan lunasnya masuk daftar refund |
+| Refund | `keuangan@horastrans.test` | Tab "Refund": "Catat terkirim" (saluran dan nomor bukti) atau "Gagal" |
+| Setoran dan rekonsiliasi | keuangan | Tab "Rekonsiliasi": pilih petugas, "Isi kekurangan", "Catat setoran". Selisih menjadi Rp0 bila gateway, kas loket, dan sistem cocok. Hari yang sudah lewat bisa ditutup |
+
+Pemberitahuan ke penumpang (ganti bus, kursi pengganti, pembatalan, refund terkirim) bisa dibaca di `/tiruan/pesan`.
+
+Kamera hanya menyala di alamat HTTPS atau `localhost`. Untuk mencoba pemindai dari ponsel ke komputer pengembang diperlukan tunnel HTTPS; tanpa itu, pakai kamera komputer di `localhost`, isian "Isi kode QR", atau tombol "Naik" di manifes.
 
 ### Worker
 
@@ -89,6 +111,7 @@ Bawaan aplikasi adalah gateway tiruan. Adapter Midtrans hanya mengenal alamat sa
 npm run test:unit        # fungsi murni: waktu WIB, rupiah, refund, alamat alur, adapter, struktur kode
 npm run test:integrasi   # layanan + PostgreSQL sungguhan (basis data horastrans_tes)
 npm test                 # keduanya
+npm run simulasi:hari    # gerbang Tahap 3: satu hari penuh sampai rekonsiliasi, dengan laporan
 npm run test:e2e         # Playwright pada hasil build (basis data horastrans_e2e)
 npm run uji:beban        # 500 pengguna bersamaan lewat HTTP (basis data horastrans_beban)
 npm run typecheck
@@ -99,7 +122,9 @@ Tes integrasi, end-to-end, dan uji beban memerlukan `npm run db:up`. Semuanya me
 
 Tes end-to-end ditutup dengan pemeriksaan log server (`tests/e2e/.server.log`): galat yang tidak terlihat dari peramban, misalnya galat prerender Next.js, ikut menggagalkan tes. Galat di konsol peramban dan galat halaman yang tidak ditangkap juga menggagalkan tes (`tests/e2e/uji.ts`).
 
-Nama tes memuat ID kebutuhan PRD (misalnya `P-03`, `O-02`, `O-08`) atau nomor aturan (`Aturan 1` sampai `Aturan 12`).
+Tes pindai QR di Playwright memakai kamera tiruan Chromium: video berisi QR tiket yang baru dijual diputar sebagai kamera (`tests/e2e/kamera-tiruan.ts`).
+
+Nama tes memuat ID kebutuhan PRD (misalnya `P-03`, `O-03`, `O-07`) atau nomor aturan (`Aturan 1` sampai `Aturan 12`).
 
 ## Perintah lain
 
@@ -120,6 +145,7 @@ Lihat [.env.example](.env.example). Yang wajib: `DATABASE_URL`, `AUTH_SECRET`, `
 ## Yang sengaja belum ada
 
 - Pembayaran nyata dan pesan sungguhan. Pengirim email, WhatsApp, dan SMS yang sebenarnya menunggu pilihan penyedia.
-- Layar loket, manifes, pindai QR, pengembalian dana oleh keuangan, rekonsiliasi (Tahap 3).
-- Pengingat keberangkatan (P-10) dan atur ulang kata sandi penumpang.
+- Pengiriman dana refund oleh aplikasi. Keuangan mengirim dananya sendiri lalu mencatat saluran dan nomor buktinya; aplikasi tidak memanggil API refund gateway dan tidak menyimpan nomor rekening.
+- Pindai tanpa sinyal (O-06), pengingat keberangkatan (P-10), dan atur ulang kata sandi penumpang.
+- Pembatalan tiket dari layar loket, penggantian kontak pesanan oleh staf, dan laporan penyelesaian Midtrans untuk rekonsiliasi.
 - Semua yang ada di kolom "Ditunda" pada PRD.
