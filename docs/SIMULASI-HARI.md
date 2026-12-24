@@ -18,7 +18,7 @@ Gerbang Tahap 3: simulasi satu hari penuh, dengan penjualan web dan loket, pemba
 Rp4.490.000 + Rp121.500 + Rp1.518.500 = Rp6.130.000: uang masuk terurai habis.
 
 - Simulasi: [`tests/integrasi/simulasi-hari.test.ts`](../tests/integrasi/simulasi-hari.test.ts). Ikut berjalan pada setiap `npm test`.
-- Dengan laporan: `npm run simulasi:hari` (perlu `npm run db:up`), sekitar 10 detik.
+- Dengan laporan: `npm run simulasi:hari` (perlu `npm run db:up`), sekitar 10 detik. Laporannya ditulis ke `test-results/simulasi-hari/`, yang tidak dilacak git. Untuk mengganti salinan di `docs/hasil/`: `npm run simulasi:hari -- --catat`.
 - Keluaran jalan di atas: [`hasil/simulasi-hari.txt`](hasil/simulasi-hari.txt) dan [`hasil/simulasi-hari.json`](hasil/simulasi-hari.json).
 
 Jumlah per jalur berubah sedikit dari jalan ke jalan, karena pemenang rebutan kursi tidak ditentukan lebih dulu: kursi yang dimenangkan web berharga Rp190.000 lewat gateway, yang dimenangkan loket Rp200.000 tunai. Pada jalan di atas loket memenangkan kedelapan kursi; pada jalan sebelumnya web menang satu dan uang masuknya Rp6.120.000. Selisihnya nol pada semua jalan.

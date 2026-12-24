@@ -18,9 +18,11 @@
  * (kontainer horastrans-db-1) dan basis data lain di mesin ini tidak disentuh. Tidak ada
  * pembayaran dan tidak ada pesan yang keluar: worker dijalankan dengan adapter tiruan.
  *
- * Cara pakai: node scripts/uji-pemulihan.mjs [--menit=8] [--simpan]
+ * Cara pakai: node scripts/uji-pemulihan.mjs [--menit=8] [--simpan] [--catat]
  *   --menit   lama menulis penanda sebelum bencana (bawaan 8; arsip dikirim tiap 5 menit)
  *   --simpan  jangan hapus kontainer dan volume latihan setelah selesai (untuk diperiksa)
+ *   --catat   tulis hasil ke docs/hasil/uji-pemulihan.json (salinan yang dirujuk docs/CADANGAN.md);
+ *             tanpa ini hasil ditulis ke test-results/, supaya latihan tidak mengubah berkas yang dilacak git
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -307,11 +309,11 @@ let kode = 0;
 try {
   const hasil = await utama();
   const gagal = catatan.filter((c) => !c.lulus);
-  const folder = path.join(akar, "docs", "hasil");
+  const folder = process.argv.includes("--catat") ? path.join(akar, "docs", "hasil") : path.join(akar, "test-results");
   mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(folder, "uji-pemulihan.json"), `${JSON.stringify({ ...hasil, lulus: gagal.length === 0 }, null, 2)}\n`);
   console.log(`\nData hilang ${hasil.dataHilangDetik} dtk (batas ${BATAS_HILANG_DETIK}), pemulihan ${hasil.lamaPemulihanDetik} dtk, pemulihan ke titik waktu ${hasil.lamaPemulihanTitikWaktuDetik} dtk.`);
-  console.log("Hasil lengkap: docs/hasil/uji-pemulihan.json");
+  console.log(`Hasil lengkap: ${path.relative(akar, path.join(folder, "uji-pemulihan.json"))}`);
   if (gagal.length > 0) {
     console.error(`\nLATIHAN PEMULIHAN GAGAL: ${gagal.length} pemeriksaan tidak lulus.`);
     kode = 1;

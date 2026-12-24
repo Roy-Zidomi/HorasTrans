@@ -13,7 +13,7 @@
  * jam pembuatan pesanan yang kuncinya harus sudah habis (20 menit lalu) dan jam penutupan hari
  * (besok siang).
  *
- * Laporan: jalankan `npm run simulasi:hari` untuk menulis docs/hasil/simulasi-hari.txt dan .json.
+ * Laporan: jalankan `npm run simulasi:hari` untuk menulis simulasi-hari.txt dan .json ke test-results/simulasi-hari/ (dengan `-- --catat`: ke docs/hasil/).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -156,7 +156,8 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (!process.env.SIMULASI_LAPORAN) return;
-  const folder = path.resolve("docs/hasil");
+  // Folder tujuan ditentukan scripts/simulasi-hari.mjs: bawaan test-results/ (tidak dilacak git), docs/hasil hanya dengan --catat.
+  const folder = path.resolve(process.env.SIMULASI_LAPORAN);
   mkdirSync(folder, { recursive: true });
   const teks = [
     "SIMULASI SATU HARI PENUH (gerbang Tahap 3)",

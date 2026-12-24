@@ -3,20 +3,25 @@
  *
  * Simulasinya sendiri adalah tes integrasi (tests/integrasi/simulasi-hari.test.ts), jadi ikut
  * berjalan pada setiap `npm test`. Skrip ini menjalankan berkas itu saja dengan laporan
- * dinyalakan, lalu mencetak docs/hasil/simulasi-hari.txt.
+ * dinyalakan, lalu mencetak laporannya.
+ *
+ * Laporan ditulis ke test-results/simulasi-hari/ (tidak ikut git), supaya mencoba simulasi tidak
+ * mengubah berkas yang dilacak. Dengan --catat laporan ditulis ke docs/hasil/, yaitu salinan yang
+ * dirujuk docs/SIMULASI-HARI.md; pakai hanya bila hasil yang diterbitkan memang mau diganti.
  *
  * Pengaman: sama dengan tes integrasi lain. Basis datanya horastrans_tes (dibuat ulang dari
  * migrasi tiap kali jalan), dan semua adapter memakai versi tiruan, jadi tidak ada pembayaran
  * nyata dan tidak ada pesan yang keluar. Basis data kerja tidak disentuh.
  *
- * Cara pakai: npm run simulasi:hari
+ * Cara pakai: npm run simulasi:hari [-- --catat]
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
 const akar = path.resolve(import.meta.dirname, "..");
-const laporan = path.join(akar, "docs", "hasil", "simulasi-hari.txt");
+const folder = process.argv.includes("--catat") ? path.join(akar, "docs", "hasil") : path.join(akar, "test-results", "simulasi-hari");
+const laporan = path.join(folder, "simulasi-hari.txt");
 const vitest = path.join(akar, "node_modules", "vitest", "vitest.mjs");
 
 // Laporan lama dibuang dulu, supaya yang dicetak di bawah pasti hasil jalan kali ini.
@@ -25,7 +30,7 @@ rmSync(laporan, { force: true });
 const hasil = spawnSync(process.execPath, [vitest, "run", "--project", "integrasi", "tests/integrasi/simulasi-hari.test.ts"], {
   cwd: akar,
   stdio: "inherit",
-  env: { ...process.env, SIMULASI_LAPORAN: "1" },
+  env: { ...process.env, SIMULASI_LAPORAN: folder },
 });
 
 if (existsSync(laporan)) {

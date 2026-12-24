@@ -111,6 +111,7 @@ Arsip memuat seluruh isi basis data, termasuk nama, email, dan nomor telepon pen
 npm run uji:pemulihan              # sekitar 12 menit
 npm run uji:pemulihan -- --menit=20   # penanda ditulis lebih lama
 npm run uji:pemulihan -- --simpan     # kontainer dan volume latihan tidak dihapus di akhir
+npm run uji:pemulihan -- --catat      # hasil ditulis ke docs/hasil/ (bawaan: test-results/, tidak dilacak git)
 ```
 
 Latihan ini memakai `deploy/docker-compose.produksi.yml` apa adanya, di proyek Docker tersendiri bernama `horastrans-uji-pulih` (port 54339). Basis data kerja dan kontainer lain tidak disentuh. Jangan menjalankannya di server yang melayani penumpang.
