@@ -90,7 +90,7 @@ function Gateway({ r }: { r: Rekonsiliasi }) {
             {b.beda.length > 0 && (
               <ul className="flex flex-col divide-y divide-garis rounded-kontrol border border-garis">
                 {b.beda.map((d) => (
-                  <li key={d.referensi} data-uji="beda-gateway" className="flex flex-col gap-1 px-3 py-2.5 text-sm">
+                  <li key={`${d.referensi}-${d.keterangan}`} data-uji="beda-gateway" className="flex flex-col gap-1 px-3 py-2.5 text-sm">
                     <span className="font-medium text-tinta">{d.keterangan}</span>
                     <span className="text-tinta-kedua">
                       {d.kode ? (

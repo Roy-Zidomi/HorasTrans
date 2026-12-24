@@ -146,6 +146,8 @@ export type BarisRefund = {
   referensiAsal: string;
   /** Benar bila pembayaran asalnya lewat gateway tiruan: tidak pernah ada uang yang masuk, jadi tidak ada yang dikembalikan. */
   tanpaUang: boolean;
+  /** Benar bila gateway sudah melaporkan dana transaksi asalnya dikembalikan: mengirim lagi lewat jalan lain berarti membayar dua kali. */
+  sudahDikembalikanGateway: boolean;
   saluran: SaluranRefund | null;
   referensiBukti: string | null;
   catatan: string | null;
@@ -190,6 +192,7 @@ export async function daftarRefund(aktor: AktorMungkin, saring: { status?: strin
         metodeAsal: pembayaran.metode,
         referensiAsal: pembayaran.referensi,
         tanpaUang: sql<boolean>`${pembayaran.penyedia} = 'tiruan'`,
+        sudahDikembalikanGateway: sql<boolean>`${pembayaran.dikembalikanGatewayPada} IS NOT NULL`,
         saluran: refund.saluran,
         referensiBukti: refund.referensiBukti,
         catatan: refund.catatan,
@@ -607,9 +610,9 @@ const penutup = alias(pengguna, "penutup");
 
 async function hitungRekonsiliasi(tanggal: string, sekarang: Date): Promise<Rekonsiliasi> {
   const { awal, akhir } = selangHari(tanggal);
-  const diHari = (kolom: typeof pembayaran.lunasPada | typeof refund.dibuatPada | typeof refund.diselesaikanPada) => and(gte(kolom, awal), lt(kolom, akhir));
+  const diHari = (kolom: typeof pembayaran.lunasPada | typeof pembayaran.dikembalikanGatewayPada | typeof refund.dibuatPada | typeof refund.diselesaikanPada) => and(gte(kolom, awal), lt(kolom, akhir));
 
-  const [lunas, setoran, [ditandai], [dikirim], [belum], sistem, [tutup], staf] = await Promise.all([
+  const [lunas, setoran, [ditandai], [dikirim], [belum], sistem, [tutup], staf, ditarik] = await Promise.all([
     db
       .select({ referensi: pembayaran.referensi, penyedia: pembayaran.penyedia, nilai: pembayaran.nilai, petugasId: pembayaran.petugasId, kode: pesanan.kodeBooking })
       .from(pembayaran)
@@ -650,11 +653,25 @@ async function hitungRekonsiliasi(tanggal: string, sekarang: Date): Promise<Reko
       .from(pengguna)
       .where(inArray(pengguna.peran, ["loket", "admin"]))
       .orderBy(asc(pengguna.nama)),
+    // Dana yang dilaporkan gateway dikembalikan hari itu, tanpa refund lewat gateway yang tercatat selesai
+    // untuk pembayaran yang sama: uangnya sudah keluar, tetapi sistem masih menghitungnya ada.
+    db
+      .select({ referensi: pembayaran.referensi, penyedia: pembayaran.penyedia, nilai: pembayaran.nilai, kode: pesanan.kodeBooking })
+      .from(pembayaran)
+      .innerJoin(pesanan, eq(pesanan.id, pembayaran.pesananId))
+      .where(
+        and(
+          eq(pembayaran.status, "lunas"),
+          diHari(pembayaran.dikembalikanGatewayPada),
+          sql`NOT EXISTS (SELECT 1 FROM ${refund} x WHERE x.pembayaran_id = ${pembayaran.id} AND x.status = 'selesai' AND x.saluran = 'gateway')`,
+        ),
+      )
+      .orderBy(asc(pembayaran.referensi)),
   ]);
 
   // Gateway: per penyedia, per transaksi.
   const lewatGateway = lunas.filter((l) => l.penyedia !== "loket");
-  const penyedia = [...new Set(lewatGateway.map((l) => l.penyedia))].sort();
+  const penyedia = [...new Set([...lewatGateway, ...ditarik].map((l) => l.penyedia))].sort();
   // Gateway yang sedang dipakai ikut diperiksa walau sistem tidak mencatat apa pun hari itu:
   // dana bisa saja masuk ke gateway tanpa diketahui sistem.
   try {
@@ -665,7 +682,12 @@ async function hitungRekonsiliasi(tanggal: string, sekarang: Date): Promise<Reko
   }
   const barisGateway: BarisGateway[] = [];
   for (const nama of penyedia) {
-    barisGateway.push(await bandingkanGateway(nama, lewatGateway.filter((l) => l.penyedia === nama), awal, akhir));
+    const baris = await bandingkanGateway(nama, lewatGateway.filter((l) => l.penyedia === nama), awal, akhir);
+    for (const d of ditarik.filter((x) => x.penyedia === nama)) {
+      baris.selisih += d.nilai;
+      baris.beda.push({ referensi: d.referensi, kode: d.kode, sistem: d.nilai, gateway: null, keterangan: "Gateway mengembalikan dana ini, tetapi belum ada refund lewat gateway yang tercatat selesai" });
+    }
+    barisGateway.push(baris);
   }
 
   // Kas loket: per petugas.

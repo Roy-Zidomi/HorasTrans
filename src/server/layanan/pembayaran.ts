@@ -17,7 +17,7 @@
  * Urutan kunci di semua transaksi: kunci perjalanan, baris pesanan, baris pembayaran, tiket.
  */
 import { createHash } from "node:crypto";
-import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db, KODE_PG, sebagaiGalatPg, type Tx } from "@/db/klien";
 import { bus, kursi, notifikasiPembayaran, pembayaran, peristiwaPesanan, perjalanan, pesanan, refund, tiket, type AlasanRefund, type Pembayaran, type Pesanan, type StatusPesanan } from "@/db/skema";
 import { GalatAkses, GalatAturan } from "@/lib/galat";
@@ -367,7 +367,10 @@ export async function prosesKabar(kabar: KabarPembayaran, sumber: Sumber, opsi: 
   if (opsi.penyedia && kenal.penyedia !== opsi.penyedia) return { hasil: "diabaikan", keterangan: "Referensi milik gateway lain." };
 
   const tertutup: Tertutup[] = [];
+  /** Dana ditarik gateway tanpa refund yang tercatat: dilaporkan ke admin setelah transaksi selesai. */
+  let ditarik: { kode: string; referensi: string; statusMentah: string; tiketBerlaku: boolean } | null = null;
   const hasil = await db.transaction(async (tx): Promise<HasilKabar> => {
+    ditarik = null;
     await kunciPerjalanan(tx, kenal.perjalananId);
     const [p] = await tx.select().from(pesanan).where(eq(pesanan.id, kenal.pesananId)).for("update");
     const [bayar] = await tx.select().from(pembayaran).where(eq(pembayaran.id, kenal.id)).for("update");
@@ -378,15 +381,23 @@ export async function prosesKabar(kabar: KabarPembayaran, sumber: Sumber, opsi: 
       if ((kabar.status === "gagal" || kabar.status === "kedaluwarsa" || kabar.status === "dibatalkan") && bayar.status === "menunggu") {
         await tx.update(pembayaran).set({ status: kabar.status }).where(eq(pembayaran.id, bayar.id));
       }
-      if (kabar.status === "dikembalikan") {
-        // Pengembalian dana lewat gateway diurus Keuangan di Tahap 3; di sini hanya dicatat.
+      // ATURAN 4: kabar pengembalian yang sama dua kali hanya dicatat sekali.
+      if (kabar.status === "dikembalikan" && bayar.dikembalikanGatewayPada === null) {
+        await tx.update(pembayaran).set({ dikembalikanGatewayPada: sekarang }).where(eq(pembayaran.id, bayar.id));
+        // Refund yang ditandai sistem dan dikirim Keuangan lewat gateway memang berakhir dengan kabar ini.
+        // Tanpa refund apa pun, dananya ditarik dari luar (chargeback atau refund langsung di dasbor gateway).
+        const [adaRefund] = await tx.select({ id: refund.id }).from(refund).where(and(eq(refund.pesananId, p.id), ne(refund.status, "gagal"))).limit(1);
+        const takTerduga = !adaRefund && bayar.status === "lunas";
         await tx.insert(peristiwaPesanan).values({
           pesananId: p.id,
           jenis: "gateway_dikembalikan",
-          keterangan: "Gateway melaporkan dana transaksi ini dikembalikan.",
+          keterangan: takTerduga
+            ? "Gateway melaporkan dana transaksi ini dikembalikan, padahal sistem tidak mencatat refund untuknya. Tiket tidak dibatalkan otomatis; admin dan keuangan diberi tahu."
+            : "Gateway melaporkan dana transaksi ini dikembalikan.",
           data: { referensi: bayar.referensi, statusMentah: kabar.statusMentah },
           waktu: sekarang,
         });
+        if (takTerduga) ditarik = { kode: p.kodeBooking, referensi: bayar.referensi, statusMentah: kabar.statusMentah, tiketBerlaku: p.status === "terbit" };
       }
       return { hasil: "dicatat", pesananId: p.id };
     }
@@ -435,6 +446,15 @@ export async function prosesKabar(kabar: KabarPembayaran, sumber: Sumber, opsi: 
   });
   // Setelah transaksi selesai: tutup juga di gateway. Gagal menutup tidak membatalkan tiket.
   for (const b of tertutup) await tutupDiam(b);
+  const tarikan = ditarik as { kode: string; referensi: string; statusMentah: string; tiketBerlaku: boolean } | null;
+  if (tarikan) {
+    await laporkan({
+      jenis: "dana_ditarik_gateway",
+      kunci: tarikan.referensi,
+      ringkasan: `Gateway melaporkan dana pesanan ${tarikan.kode} dikembalikan (${tarikan.statusMentah}) tanpa refund yang tercatat di sistem. ${tarikan.tiketBerlaku ? "Tiketnya masih berlaku. " : ""}Periksa di dasbor gateway, lalu batalkan pesanannya bila dananya memang ditarik`,
+      data: { kode: tarikan.kode, referensi: tarikan.referensi, statusMentah: tarikan.statusMentah },
+    });
+  }
   return hasil;
 }
 

@@ -5,7 +5,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db/klien";
-import { gatewayTiruan, logAudit, refund, rekonsiliasiHarian, setoranKas } from "@/db/skema";
+import { gatewayTiruan, logAudit, peringatan, peristiwaPesanan, refund, rekonsiliasiHarian, setoranKas } from "@/db/skema";
 import { GalatAturan, GalatTidakDitemukan, GalatValidasi } from "@/lib/galat";
 import { hariIniWib, wibKeUtc } from "@/lib/waktu";
 import { pasangAdapter } from "@/server/adapter";
@@ -16,7 +16,7 @@ import { batalkanPerjalanan } from "@/server/layanan/operasi";
 import { batalkanPesanan } from "@/server/layanan/pesanan";
 import { buatAktor, buatDataDasar, buatPerjalanan, buatTarifDasar, galatDari, hari, isiPesanan, kosongkan, type DataDasar } from "./bantuan";
 import { batasanDari, jualLoket, pesanUntuk } from "./bantuan-operasional";
-import { bayarLunas, kirimWebhook, kontakUji, kosongkanPenjualan, mulaiBayar, pembayaranDari, pesan, pesananDari } from "./bantuan-penjualan";
+import { bayarLunas, kirimWebhook, kontakUji, kosongkanPenjualan, mulaiBayar, pembayaranDari, pesan, pesananDari, tiketDari } from "./bantuan-penjualan";
 
 const [KNO, MDN, SDK] = [0, 1, 2] as const;
 const HARI_INI = hariIniWib();
@@ -312,6 +312,70 @@ describe("O-07 refund", () => {
     expect(kabar.map((m) => m.kanal)).toEqual(["whatsapp"]);
     expect(kabar[0]!.isi).toContain("uang tunai");
     expect(await galatDari(() => selesaikanRefund(keuangan, { id: "00000000-0000-4000-8000-000000000000", saluran: "tunai" }))).toBeInstanceOf(GalatTidakDitemukan);
+  });
+});
+
+describe("O-07 dana yang dikembalikan gateway (audit temuan 12)", () => {
+  const peringatanTarik = async () => (await db.select().from(peringatan).where(eq(peringatan.jenis, "dana_ditarik_gateway"))).map((b) => ({ kunci: b.kunci, tingkat: b.tingkat, jumlah: b.jumlah, ringkasan: b.ringkasan }));
+  const kabarKembali = async (kode: string) => (await db.select().from(peristiwaPesanan).where(and(eq(peristiwaPesanan.pesananId, (await pesananDari(kode)).id), eq(peristiwaPesanan.jenis, "gateway_dikembalikan")))).map((b) => b.keterangan);
+
+  it("O-07 dan Aturan 4: dana ditarik gateway tanpa refund tercatat sekali, admin diperingatkan, dan rekonsiliasi berselisih sampai refund lewat gateway dicatat", async () => {
+    const p = await lunasWeb(["1A"]);
+    await db.delete(peringatan);
+    expect((await rekonsiliasiHari(keuangan)).selisihTotal).toBe(0);
+
+    // Chargeback: gateway mengabari dua kali (kiriman ulang).
+    expect(await kirimWebhook(p.referensi, { status: "dikembalikan" })).toMatchObject({ kode: 200 });
+    const [pertama] = await pembayaranDari(p.kode);
+    expect(pertama).toMatchObject({ status: "lunas" });
+    expect(pertama!.dikembalikanGatewayPada).not.toBeNull();
+    expect(await kirimWebhook(p.referensi, { status: "dikembalikan" })).toMatchObject({ kode: 200 });
+    expect((await pembayaranDari(p.kode))[0]!.dikembalikanGatewayPada).toEqual(pertama!.dikembalikanGatewayPada);
+    expect(await kabarKembali(p.kode)).toEqual([expect.stringContaining("padahal sistem tidak mencatat refund")]);
+
+    // Tiket tidak dibatalkan otomatis: itu keputusan orang, dan admin diberi tahu dengan tingkat tinggi.
+    expect((await pesananDari(p.kode)).status).toBe("terbit");
+    expect((await tiketDari(p.kode)).map((t) => t.status)).toEqual(["terjual"]);
+    const catatan = await peringatanTarik();
+    expect(catatan).toEqual([{ kunci: p.referensi, tingkat: "tinggi", jumlah: 1, ringkasan: expect.stringContaining(`pesanan ${p.kode}`) }]);
+    expect(catatan[0]!.ringkasan).toContain("Tiketnya masih berlaku");
+    expect(JSON.stringify(catatan)).not.toMatch(/Pemesan Uji|@|\+62/);
+
+    // Uangnya sudah keluar dari gateway: rekonsiliasi hari itu tidak boleh "cocok".
+    const r = await rekonsiliasiHari(keuangan);
+    expect(r.gateway.selisih).toBe(150_000);
+    expect(r.gateway.baris[0]!.beda).toEqual([{ referensi: p.referensi, kode: p.kode, sistem: 150_000, gateway: null, keterangan: "Gateway mengembalikan dana ini, tetapi belum ada refund lewat gateway yang tercatat selesai" }]);
+    expect(r.selisihTotal).toBe(150_000);
+
+    // Admin membatalkan pesanannya; refund yang muncul ditandai supaya dananya tidak dikirim dua kali.
+    await batalkanPesanan(p.pemesan, p.kode, { nilaiDisetujui: 135_000 });
+    const daftar = await daftarRefund(keuangan);
+    expect(daftar.baris[0]).toMatchObject({ kode: p.kode, nilai: 135_000, status: "menunggu", sudahDikembalikanGateway: true });
+    await selesaikanRefund(keuangan, { id: daftar.baris[0]!.id, saluran: "gateway", referensiBukti: "CB-0001", catatan: "Chargeback bank penerbit" });
+    const sesudah = await rekonsiliasiHari(keuangan);
+    expect(sesudah.gateway.selisih).toBe(0);
+    expect(sesudah.gateway.baris[0]!.beda).toEqual([]);
+  });
+
+  it("O-07: kabar dikembalikan untuk refund yang memang sedang diproses Keuangan tidak membunyikan peringatan", async () => {
+    const p = await lunasWeb(["1A"]);
+    await batalkanPesanan(p.pemesan, p.kode, { nilaiDisetujui: 135_000 });
+    await db.delete(peringatan);
+
+    // Keuangan mengembalikan dana di dasbor gateway; kabarnya tiba sebelum refund ditandai selesai.
+    await kirimWebhook(p.referensi, { status: "dikembalikan" });
+    expect(await peringatanTarik()).toEqual([]);
+    expect(await kabarKembali(p.kode)).toEqual(["Gateway melaporkan dana transaksi ini dikembalikan."]);
+    const daftar = await daftarRefund(keuangan);
+    expect(daftar.baris[0]).toMatchObject({ status: "menunggu", sudahDikembalikanGateway: true });
+    // Selama belum dicatat selesai lewat gateway, hari itu masih berselisih: pengingat untuk mencatatnya.
+    expect((await rekonsiliasiHari(keuangan)).gateway.selisih).toBe(150_000);
+    await selesaikanRefund(keuangan, { id: daftar.baris[0]!.id, saluran: "gateway", referensiBukti: "RF-0002" });
+    expect((await rekonsiliasiHari(keuangan)).gateway.selisih).toBe(0);
+    // Pembayaran yang tidak pernah dikembalikan gateway tidak ditandai.
+    const lain = await lunasWeb(["2A"]);
+    await batalkanPesanan(lain.pemesan, lain.kode, { nilaiDisetujui: 135_000 });
+    expect((await daftarRefund(keuangan)).baris.find((b) => b.kode === lain.kode)).toMatchObject({ sudahDikembalikanGateway: false });
   });
 });
 

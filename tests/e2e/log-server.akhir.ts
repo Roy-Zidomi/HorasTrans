@@ -71,6 +71,8 @@ test("Privasi: log server tidak memuat nama, email, nomor telepon, atau nilai pa
   expect(bocor, `Log server memuat ${bocor.length} baris berisi data pribadi. Contoh:\n${bocor.slice(0, 8).join("\n")}`).toEqual([]);
 
   // Setelah server siap, semua keluaran lewat log terstruktur: tidak ada lagi baris bebas dari console.
-  const bebas = baris.slice(1).filter((b) => b.trim() !== "" && !b.startsWith("{") && !/^\s*(▲|-|✓) /.test(b));
+  // Yang boleh tersisa hanya spanduk awal `next start` (versi, alamat, "Ready"), yang dicetak sebelum penjaga terpasang.
+  const polos = (b: string) => b.replace(/\u001b\[[0-9;]*m/g, "");
+  const bebas = baris.slice(1).map(polos).filter((b) => b.trim() !== "" && !b.startsWith("{") && !/^\s*(▲ Next\.js [\d.]+|- (Local|Network|Environments|Experiments):.*|✓ (Ready|Starting|Running next\.config).*)$/.test(b));
   expect(bebas, `Ada ${bebas.length} baris log yang tidak lewat penyaring. Contoh:\n${bebas.slice(0, 8).join("\n")}`).toEqual([]);
 });

@@ -42,6 +42,9 @@ function Baris({ r }: { r: BarisRefund }) {
         {r.tanpaUang && (
           <p className="text-sm font-medium text-waspada">Pembayaran tiruan (uji coba): tidak ada uang yang masuk, jadi jangan mengirim dana untuk refund ini</p>
         )}
+        {r.sudahDikembalikanGateway && r.status !== "selesai" && (
+          <p className="text-sm font-medium text-waspada">Gateway sudah melaporkan dana transaksi ini dikembalikan. Periksa dasbor gateway sebelum mengirim, supaya dana tidak keluar dua kali</p>
+        )}
         {r.status === "selesai" && r.saluran && (
           <p className="text-sm text-tinta-kedua">
             Dikirim lewat {LABEL_SALURAN_REFUND[r.saluran].toLowerCase()}

@@ -21,7 +21,8 @@ export const HEADER_TANDA_TIRUAN = "x-tanda-tangan";
 export const JALUR_WEBHOOK_TIRUAN = "/api/webhook/pembayaran/tiruan";
 
 type Baris = typeof gatewayTiruan.$inferSelect;
-const STATUS_TIRUAN: readonly StatusGateway[] = ["menunggu", "lunas", "gagal", "kedaluwarsa", "dibatalkan"];
+// "dikembalikan" hanya muncul di notifikasi (refund atau chargeback); transaksi tiruan sendiri tidak pernah berstatus itu.
+const STATUS_TIRUAN: readonly StatusGateway[] = ["menunggu", "lunas", "gagal", "kedaluwarsa", "dibatalkan", "dikembalikan"];
 
 function rahasia(): string {
   const nilai = process.env.RAHASIA_WEBHOOK_TIRUAN;

@@ -1,0 +1,1 @@
+ALTER TABLE "pembayaran" ADD COLUMN "dikembalikan_gateway_pada" timestamp with time zone;

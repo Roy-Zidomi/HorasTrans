@@ -728,6 +728,12 @@ export const pembayaran = pgTable(
     lunasPada: waktu("lunas_pada"),
     /** webhook, cek_status, atau loket. Tidak pernah dari halaman peramban (Aturan 3). */
     sumberKonfirmasi: text("sumber_konfirmasi"),
+    /**
+     * Saat gateway pertama kali melaporkan dana transaksi ini dikembalikan (refund atau chargeback).
+     * Statusnya tetap lunas: dananya memang pernah masuk. Keuangan mencocokkannya dengan refund
+     * yang tercatat; tiket tidak dibatalkan otomatis.
+     */
+    dikembalikanGatewayPada: waktu("dikembalikan_gateway_pada"),
     /** Cek status terakhir ke gateway, untuk mengatur jarak antar pemeriksaan. */
     diperiksaPada: waktu("diperiksa_pada"),
     jumlahPeriksa: integer("jumlah_periksa").notNull().default(0),

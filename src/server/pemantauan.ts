@@ -24,6 +24,7 @@ export const JENIS_PERINGATAN = {
   pesan_tidak_terkirim: { label: "Pemberitahuan tidak terkirim", tingkat: "sedang" },
   worker_gagal: { label: "Tugas worker gagal", tingkat: "tinggi" },
   galat_server: { label: "Galat server", tingkat: "tinggi" },
+  dana_ditarik_gateway: { label: "Gateway mengembalikan dana tanpa refund tercatat", tingkat: "tinggi" },
   pindai_luring_bentrok: { label: "Penumpang naik dengan tiket yang ditolak server", tingkat: "sedang" },
   arsip_wal_gagal: { label: "Arsip cadangan basis data gagal", tingkat: "tinggi" },
 } as const satisfies Record<string, { label: string; tingkat: "tinggi" | "sedang" }>;
