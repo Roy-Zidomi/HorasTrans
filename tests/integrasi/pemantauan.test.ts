@@ -8,6 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db/klien";
 import { detakWorker, logAudit, pengiriman, peringatan } from "@/db/skema";
 import { GalatAkses, GalatTidakDitemukan } from "@/lib/galat";
+import { onRequestError, PESAN_AKSI_ASAL_LAIN } from "@/instrumentation";
 import { pasangAdapter } from "@/server/adapter";
 import { buatPenerusWebhook, type IsiPeringatan } from "@/server/adapter/peringatan";
 import type { Aktor } from "@/server/izin";
@@ -196,6 +197,28 @@ describe("Tahap 4 pemantauan: meneruskan peringatan ke saluran jaga", () => {
       expect(await teruskanPeringatan({ sekarang: new Date(mulai.getTime() + 61 * MENIT) })).toEqual({ diteruskan: 1, gagal: 0 });
       expect(terkirim[1]!.teks).toContain("Terjadi 2 kali sejak");
       expect(satu!.jenis).toBe("webhook_gagal");
+    } finally {
+      pulih();
+    }
+  });
+
+  it("Tahap 4 peringatan (audit temuan 14): server action dari asal lain dicatat sebagai penolakan, bukan galat server yang membunyikan peringatan", async () => {
+    type Argumen = Parameters<typeof onRequestError>;
+    const permintaan = { path: "/cari", method: "POST", headers: { origin: "https://situs-lain.contoh" } } as Argumen[1];
+    const konteks = { routerKind: "App Router", routePath: "/cari", routeType: "action", revalidateReason: undefined } as unknown as Argumen[2];
+    const baris: { tingkat: string; peristiwa: string; mentah: string }[] = [];
+    const pulih = pasangPenulisLog((tingkat, mentah) => baris.push({ tingkat, peristiwa: (JSON.parse(mentah) as { peristiwa: string }).peristiwa, mentah }));
+    try {
+      // Siapa pun bisa mengirim POST dengan Origin yang tidak cocok, berapa kali pun.
+      for (let i = 0; i < 5; i++) await onRequestError(new Error(PESAN_AKSI_ASAL_LAIN), permintaan, konteks);
+      expect(await terbuka()).toEqual([]);
+      expect(baris.map((b) => [b.tingkat, b.peristiwa])).toEqual(Array.from({ length: 5 }, () => ["waspada", "permintaan.asal_ditolak"]));
+      // Kepala permintaan (termasuk Origin pengirim) tidak ikut dicatat.
+      expect(baris.map((b) => b.mentah).join("\n")).not.toContain("situs-lain");
+
+      // Galat server yang sebenarnya tetap membunyikan peringatan tingkat tinggi.
+      await onRequestError(new Error("koneksi basis data putus"), permintaan, konteks);
+      expect((await terbuka()).map((b) => [b.jenis, b.tingkat, b.kunci])).toEqual([["galat_server", "tinggi", "action:/cari:Error"]]);
     } finally {
       pulih();
     }

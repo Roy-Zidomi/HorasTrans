@@ -9,6 +9,7 @@ import { notifikasiPembayaran, pembayaran, pengiriman, peringatan, peristiwaPesa
 import { GalatAturan, GalatTidakDitemukan } from "@/lib/galat";
 import { tambahMenit, wibKeUtc } from "@/lib/waktu";
 import { pasangAdapter } from "@/server/adapter";
+import { pasangPenulisLog } from "@/server/log";
 import type { GerbangPembayaran } from "@/server/adapter/pembayaran";
 import { bayarDiGatewayTiruan, gagalkanDiGatewayTiruan, gerbangTiruan, HEADER_TANDA_TIRUAN, notifikasiTiruan, transaksiTiruan } from "@/server/adapter/tiruan-pembayaran";
 import { cekPembayaranTertunda, lepasKunciKedaluwarsa, mulaiPembayaran, periksaPembayaran, prosesKabar, terimaNotifikasi } from "@/server/layanan/pembayaran";
@@ -78,6 +79,36 @@ describe("P-06 dan Aturan 3: tiket hanya terbit setelah pembayaran terkonfirmasi
     expect((await tiketDari(p.kode)).map((t) => t.status)).toEqual(["terjual", "terjual"]);
     expect(await pembayaranDari(p.kode)).toMatchObject([{ referensi, status: "lunas", sumberKonfirmasi: "webhook", nilai: 300_000 }]);
     expect((await ambilPesanan(p.pemesan, p.kode)).tiket.every((t) => t.tokenQr !== null)).toBe(true);
+  });
+
+  it("Aturan 3 (audit temuan 14): banjir webhook bertanda tangan salah tetap ditolak semuanya, tetapi hanya 10 per menit yang dicatat, dan webhook yang sah tetap diproses", async () => {
+    const p = await pesan(perjalananId, MDN, SDK, ["1A"]);
+    const referensi = await mulaiBayar(p);
+    await bayarDiGatewayTiruan(referensi);
+    const asli = (await notifikasiTiruan(referensi))!;
+    const palsu = new Headers({ ...asli.header, [HEADER_TANDA_TIRUAN]: "0".repeat(64) });
+    // Jam yang jauh dari tes lain, supaya hitungan per menitnya mulai dari nol.
+    const mulai = new Date("2031-03-04T05:06:00.000Z");
+    const pada = (detik: number) => ({ sekarang: new Date(mulai.getTime() + detik * 1000) });
+    const baris: { peristiwa: string }[] = [];
+    const pulihkanLog = pasangPenulisLog((_, mentah) => baris.push(JSON.parse(mentah) as { peristiwa: string }));
+    try {
+      for (let i = 0; i < 40; i++) expect(await terimaNotifikasi("tiruan", asli.badan, palsu, pada(i))).toEqual({ kode: 401, hasil: "ditolak" });
+      expect(await db.select().from(notifikasiPembayaran)).toMatchObject([{ sidik: "ditolak:2031-03-04", tandaTanganSah: false, jumlahTerima: 10 }]);
+      expect(await db.select().from(peringatan)).toMatchObject([{ jenis: "webhook_ditolak", jumlah: 10 }]);
+      // Empat puluh kiriman menghasilkan sepuluh baris peringatan dan satu baris "dibatasi" di log, bukan empat puluh.
+      expect(baris.map((b) => b.peristiwa)).toEqual([...Array.from({ length: 10 }, () => "peringatan.webhook_ditolak"), "webhook.ditolak_dibatasi"]);
+
+      // Menit berikutnya dicatat lagi: penolakan yang berlanjut tetap terlihat.
+      await terimaNotifikasi("tiruan", asli.badan, palsu, pada(61));
+      expect(await db.select().from(notifikasiPembayaran)).toMatchObject([{ jumlahTerima: 11 }]);
+    } finally {
+      pulihkanLog();
+    }
+
+    // Banjir tidak menghalangi notifikasi yang sah.
+    expect(await terimaNotifikasi("tiruan", asli.badan, new Headers(asli.header), pada(62))).toMatchObject({ kode: 200, hasil: "terbit" });
+    expect((await pesananDari(p.kode)).status).toBe("terbit");
   });
 
   it("Aturan 3: webhook dengan tanda tangan salah ditolak dan tidak mengubah apa pun", async () => {

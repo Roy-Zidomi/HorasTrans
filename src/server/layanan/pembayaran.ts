@@ -475,13 +475,32 @@ async function catatNotifikasi(n: { penyedia: string; sidik: string; referensi: 
 }
 
 /**
+ * Alamat webhook terbuka untuk siapa saja, jadi orang luar bisa mengirim notifikasi bertanda
+ * tangan salah sebanyak yang ia mau. Tiap gateway hanya dicatat sekian kali per menit; sisanya
+ * tetap ditolak (401) tetapi tidak menulis apa pun ke basis data, peringatan, atau log.
+ */
+const MAKS_CATAT_TOLAK_PER_MENIT = 10;
+const jendelaTolak = new Map<string, { mulai: number; jumlah: number }>();
+
+function catatTolakan(penyedia: string, kini: number): "catat" | "batas_tercapai" | "lewati" {
+  const j = jendelaTolak.get(penyedia);
+  if (!j || kini - j.mulai >= 60_000 || kini < j.mulai) {
+    jendelaTolak.set(penyedia, { mulai: kini, jumlah: 1 });
+    return "catat";
+  }
+  j.jumlah += 1;
+  if (j.jumlah <= MAKS_CATAT_TOLAK_PER_MENIT) return "catat";
+  return j.jumlah === MAKS_CATAT_TOLAK_PER_MENIT + 1 ? "batas_tercapai" : "lewati";
+}
+
+/**
  * Menerima notifikasi gateway. Tanda tangan diperiksa adapter sebelum isinya dipercaya;
  * notifikasi yang tanda tangannya salah ditolak dan tidak mengubah apa pun.
  * Jawaban 200 berarti "sudah diterima, jangan kirim lagi"; 503 meminta gateway mengulang. Dipilih 503,
  * bukan 500, karena Midtrans mengulang 503 empat kali dan 500 hanya sekali (docs/rujukan/midtrans.md
  * bagian 12). Kabar yang tetap tidak sampai ditangkap cek status berkala.
  */
-export async function terimaNotifikasi(penyedia: string, badanMentah: string, header: Headers): Promise<JawabanWebhook> {
+export async function terimaNotifikasi(penyedia: string, badanMentah: string, header: Headers, opsi: { sekarang?: Date } = {}): Promise<JawabanWebhook> {
   const gerbang = gerbangBernama(penyedia);
   if (!gerbang) return { kode: 404, hasil: "gateway_tidak_dikenal" };
 
@@ -490,8 +509,16 @@ export async function terimaNotifikasi(penyedia: string, badanMentah: string, he
     kabar = gerbang.uraiNotifikasi(badanMentah, header);
   } catch (e) {
     if (!(e instanceof GalatTandaTangan)) throw e;
+    const saat = opsi.sekarang ?? new Date();
+    const nasib = catatTolakan(penyedia, saat.getTime());
+    if (nasib !== "catat") {
+      if (nasib === "batas_tercapai") {
+        log.waspada("webhook.ditolak_dibatasi", `lebih dari ${MAKS_CATAT_TOLAK_PER_MENIT} notifikasi bertanda tangan salah dalam satu menit; sisanya ditolak tanpa dicatat`, { penyedia });
+      }
+      return { kode: 401, hasil: "ditolak" };
+    }
     // Notifikasi palsu dihitung per hari, bukan disimpan satu per satu, supaya tabel tidak bisa dibanjiri.
-    const hari = new Date().toISOString().slice(0, 10);
+    const hari = saat.toISOString().slice(0, 10);
     await catatNotifikasi({ penyedia, sidik: `ditolak:${hari}`, referensi: null, sah: false, statusGateway: null, hasil: "ditolak", keterangan: e.message });
     // Bisa berarti percobaan pemalsuan, bisa juga kunci tanda tangan yang salah dipasang: keduanya perlu dilihat orang.
     await laporkan({
