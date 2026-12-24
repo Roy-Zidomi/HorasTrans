@@ -435,6 +435,37 @@ test.describe("Alur login (P-04, P-09)", () => {
     await expect(page.getByRole("heading", { level: 1, name: "E-tiket Anda" })).toBeVisible();
   });
 
+  test("P-04: keluar mematikan sesi di semua perangkat; cookie sesi yang tersalin sebelum keluar tidak bisa dipakai lagi", async ({ page, context, browser }) => {
+    await page.goto("/masuk");
+    await tungguHidup(isian(page, "Email"));
+    await isian(page, "Email").fill(AKUN.email);
+    await isian(page, "Kata sandi").fill(AKUN.sandi);
+    await page.getByRole("button", { name: "Masuk", exact: true }).click();
+    const keluar = page.getByRole("button", { name: "Keluar" });
+    await expect(keluar).toBeVisible();
+
+    // Cookie sesi disalin ke peramban lain, seperti cookie yang dicuri atau perangkat kedua.
+    const salinan = await browser.newContext({ ...PONSEL, storageState: { cookies: await context.cookies(), origins: [] } });
+    try {
+      const lain = await salinan.newPage();
+      await lain.goto(`/pesanan/${kodeAkun}`);
+      await expect(lain.getByRole("heading", { level: 1, name: "E-tiket Anda" })).toBeVisible();
+
+      await tungguHidup(keluar);
+      await keluar.click();
+      await expect(page.getByRole("banner").getByRole("link", { name: "Masuk", exact: true })).toBeVisible();
+
+      // Sesudah keluar, salinan itu tidak lagi dikenali: riwayat dan pesanan akun tertutup.
+      await lain.goto("/pesanan-saya");
+      await expect(lain).toHaveURL(/\/masuk/);
+      await lain.goto(`/pesanan/${kodeAkun}`);
+      await expect(lain.getByRole("heading", { level: 1, name: "E-tiket Anda" })).toHaveCount(0);
+      await expect(lain.getByRole("banner").getByRole("button", { name: "Keluar" })).toHaveCount(0);
+    } finally {
+      await salinan.close();
+    }
+  });
+
   test("P-09: nilai refund terlihat sebelum disetujui; setelah disetujui kursi dijual lagi", async ({ page }) => {
     // Masuk lagi di konteks baru (tes sebelumnya memakai halaman lain).
     await page.goto(`/masuk?kembali=${encodeURIComponent(`/pesanan/${kodeAkun}`)}`);

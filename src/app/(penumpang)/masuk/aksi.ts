@@ -4,8 +4,9 @@ import { signIn, signOut } from "@/auth";
 import type { HasilAksi } from "@/lib/hasil";
 import { tujuanPenumpang } from "@/lib/tujuan";
 import { jawabGalat } from "@/server/aksi";
+import { akhiriSemuaSesi } from "@/server/auth/masuk";
 import { daftarPenumpang, googleAktif, masukPenumpang } from "@/server/auth/penumpang";
-import { alamatIp } from "@/server/sesi";
+import { alamatIp, ambilAktor } from "@/server/sesi";
 
 type Masukan = Record<string, unknown> & { kembali?: string | null };
 
@@ -48,6 +49,13 @@ export async function aksiMasukGoogle(kembali: string | null): Promise<void> {
   await signIn("google", { redirectTo: tujuanPenumpang(kembali) });
 }
 
+/**
+ * Keluar: versi sesi dinaikkan lebih dulu, sehingga cookie sesi yang tersalin atau masih ada di
+ * perangkat lain langsung tidak berlaku. Menghapus cookie di peramban ini saja tidak cukup,
+ * karena sesi berupa JWT yang tetap sah sampai umurnya habis.
+ */
 export async function aksiKeluarPenumpang(): Promise<void> {
+  const aktor = await ambilAktor();
+  if (aktor) await akhiriSemuaSesi(aktor.id);
   await signOut({ redirect: false });
 }
