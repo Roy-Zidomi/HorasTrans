@@ -1,18 +1,18 @@
 {
-  "dijalankanPada": "2026-12-24T02:17:10.305Z",
+  "dijalankanPada": "2026-12-24T04:03:47.035Z",
   "hari": "2026-12-24",
   "buku": {
-    "gateway": 2900000,
+    "gateway": 3090000,
     "tunai": {
-      "0963ec48-c663-4961-a71a-64627760f97b": 2070000,
-      "a2d15be3-72b0-4de5-82cc-95a850d28045": 1160000
+      "7c4d38e0-c787-470c-8551-e77478fff27b": 1870000,
+      "93e31722-f8e9-4dd9-8369-ce5dd842a8d7": 1160000
     },
-    "berlaku": 4490000,
+    "berlaku": 4480000,
     "potongan": 121500,
     "refundDitandai": 1518500,
     "refundDikirim": 1518500,
-    "transaksiGateway": 13,
-    "transaksiLoket": 17
+    "transaksiGateway": 14,
+    "transaksiLoket": 16
   },
   "laporan": [
     {
@@ -38,7 +38,7 @@
       "waktu": "Pagi",
       "judul": "Rebutan kursi antara loket dan web",
       "butir": [
-        "8 kursi diminta bersamaan oleh web dan loket: web menang 0, loket menang 8, yang kalah ditolak, tidak ada kursi ganda."
+        "8 kursi diminta bersamaan oleh web dan loket: web menang 1, loket menang 7, yang kalah ditolak, tidak ada kursi ganda."
       ]
     },
     {
@@ -88,17 +88,17 @@
       "waktu": "Malam",
       "judul": "Refund dan setoran kas",
       "butir": [
-        "Sebelum setoran: uang masuk Rp6.130.000 (gateway Rp2.900.000, tunai Rp3.230.000), selisih Rp3.230.000 karena tunai belum disetor.",
+        "Sebelum setoran: uang masuk Rp6.120.000 (gateway Rp3.090.000, tunai Rp3.030.000), selisih Rp3.030.000 karena tunai belum disetor.",
         "8 refund senilai Rp1.518.500 dikirim (satu sempat gagal lalu berhasil): dana_terlambat Rp150.000, bayar_ganda Rp200.000, dibatalkan_penumpang Rp328.500, dibatalkan_po Rp840.000.",
-        "Setoran kas: Sari Rp2.070.000 dalam dua kali setor, Togar Rp1.160.000."
+        "Setoran kas: Sari Rp1.870.000 dalam dua kali setor, Togar Rp1.160.000."
       ]
     },
     {
       "waktu": "Malam",
       "judul": "Rekonsiliasi dan penutupan hari",
       "butir": [
-        "Uang masuk Rp6.130.000: gateway Rp2.900.000 dalam 13 transaksi, tunai loket Rp3.230.000 dalam 17 transaksi.",
-        "Terurai habis: tiket yang masih berlaku Rp4.490.000 + potongan pembatalan Rp121.500 + refund terkirim Rp1.518.500 + refund belum dikirim Rp0.",
+        "Uang masuk Rp6.120.000: gateway Rp3.090.000 dalam 14 transaksi, tunai loket Rp3.030.000 dalam 16 transaksi.",
+        "Terurai habis: tiket yang masih berlaku Rp4.480.000 + potongan pembatalan Rp121.500 + refund terkirim Rp1.518.500 + refund belum dikirim Rp0.",
         "Selisih gateway Rp0, selisih kas loket Rp0, selisih sistem Rp0. SELISIH TOTAL Rp0.",
         "Hari ditutup keesokan harinya tanpa penjelasan selisih, karena selisihnya Rp0. Setelah ditutup, setoran hari itu terkunci."
       ]

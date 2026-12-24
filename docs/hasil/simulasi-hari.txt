@@ -1,5 +1,5 @@
 SIMULASI SATU HARI PENUH (gerbang Tahap 3)
-Dijalankan 24 Des 2026, 09.17 WIB, untuk hari 2026-12-24
+Dijalankan 24 Des 2026, 11.03 WIB, untuk hari 2026-12-24
 
 [Pagi] Penjualan web
   - Tamu membeli 2 kursi Kualanamu ke Dolok Sanggul lewat web: Rp480.000, tiket terbit dari notifikasi gateway.
@@ -13,7 +13,7 @@ Dijalankan 24 Des 2026, 09.17 WIB, untuk hari 2026-12-24
   - Bus yang berangkat 40 menit lagi sudah tutup di web, tetapi loket masih menjual 3 kursi: Rp530.000.
 
 [Pagi] Rebutan kursi antara loket dan web
-  - 8 kursi diminta bersamaan oleh web dan loket: web menang 0, loket menang 8, yang kalah ditolak, tidak ada kursi ganda.
+  - 8 kursi diminta bersamaan oleh web dan loket: web menang 1, loket menang 7, yang kalah ditolak, tidak ada kursi ganda.
 
 [Siang] Kunci kursi habis dan dana yang datang terlambat
   - Tiga pesanan tidak dibayar dalam 15 menit: worker melepas kuncinya dan kursinya kembali dijual.
@@ -39,12 +39,12 @@ Dijalankan 24 Des 2026, 09.17 WIB, untuk hari 2026-12-24
   - Kru yang ditugaskan memindai 2 penumpang (diterima), lalu 4 QR ditolak dengan alasan: sudah dipakai, salah perjalanan, tiket dibatalkan, tidak dikenal. Satu penumpang ditandai tidak hadir, tanpa refund.
 
 [Malam] Refund dan setoran kas
-  - Sebelum setoran: uang masuk Rp6.130.000 (gateway Rp2.900.000, tunai Rp3.230.000), selisih Rp3.230.000 karena tunai belum disetor.
+  - Sebelum setoran: uang masuk Rp6.120.000 (gateway Rp3.090.000, tunai Rp3.030.000), selisih Rp3.030.000 karena tunai belum disetor.
   - 8 refund senilai Rp1.518.500 dikirim (satu sempat gagal lalu berhasil): dana_terlambat Rp150.000, bayar_ganda Rp200.000, dibatalkan_penumpang Rp328.500, dibatalkan_po Rp840.000.
-  - Setoran kas: Sari Rp2.070.000 dalam dua kali setor, Togar Rp1.160.000.
+  - Setoran kas: Sari Rp1.870.000 dalam dua kali setor, Togar Rp1.160.000.
 
 [Malam] Rekonsiliasi dan penutupan hari
-  - Uang masuk Rp6.130.000: gateway Rp2.900.000 dalam 13 transaksi, tunai loket Rp3.230.000 dalam 17 transaksi.
-  - Terurai habis: tiket yang masih berlaku Rp4.490.000 + potongan pembatalan Rp121.500 + refund terkirim Rp1.518.500 + refund belum dikirim Rp0.
+  - Uang masuk Rp6.120.000: gateway Rp3.090.000 dalam 14 transaksi, tunai loket Rp3.030.000 dalam 16 transaksi.
+  - Terurai habis: tiket yang masih berlaku Rp4.480.000 + potongan pembatalan Rp121.500 + refund terkirim Rp1.518.500 + refund belum dikirim Rp0.
   - Selisih gateway Rp0, selisih kas loket Rp0, selisih sistem Rp0. SELISIH TOTAL Rp0.
   - Hari ditutup keesokan harinya tanpa penjelasan selisih, karena selisihnya Rp0. Setelah ditutup, setoran hari itu terkunci.
