@@ -231,7 +231,14 @@ test.describe("O-03 loket", () => {
 
     // Penumpang web melanjutkan: ditolak, dan tidak ada pesanan web yang tersimpan.
     await web.page.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
-    await expect(web.page.getByText(/Kursi 2A baru saja diambil orang lain/).filter({ visible: true }).first()).toBeVisible();
+    // Yang diperiksa adalah keadaan akhir halaman, sama seperti tes rebutan di penjualan.spec.ts.
+    // Pesan penolakan di form ("baru saja diambil orang lain") hanya tampil sekejap: begitu jawaban
+    // aksi tiba, halaman dimuat ulang, melihat kursinya sudah terisi, dan mengganti form dengan
+    // peringatan ini. Menunggu pesan yang sekejap itulah yang dulu membuat tes ini kadang gagal.
+    const ditolak = web.page.getByRole("alert").filter({ hasText: "Kursi 2A sudah tidak tersedia" });
+    await expect(ditolak).toContainText("Pilih kursi lain untuk melanjutkan");
+    await expect(web.page.getByRole("button", { name: "Lanjut ke pembayaran" })).toHaveCount(0);
+    await expect(web.page).toHaveURL(/\/data\?/);
     expect(await hitung("SELECT count(*)::int AS n FROM tiket WHERE perjalanan_id = $1 AND nomor_kursi = '2A' AND status IN ('terkunci', 'terjual')", [idA])).toBe(1);
     expect(await hitung("SELECT count(*)::int AS n FROM pesanan WHERE kanal = 'web'")).toBe(0);
     await web.konteks.close();
