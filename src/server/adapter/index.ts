@@ -5,6 +5,7 @@
  * ADAPTER_PEMBAYARAN = tiruan | midtrans. Di luar produksi bawaannya `tiruan`; di produksi
  * harus diisi dengan sengaja, supaya gateway tiruan tidak terpakai tanpa disadari.
  * ADAPTER_EMAIL, ADAPTER_WHATSAPP, ADAPTER_SMS = tiruan (belum ada adapter lain).
+ * ADAPTER_PERINGATAN = tiruan | webhook (dengan URL_WEBHOOK_PERINGATAN). Bawaannya `tiruan`.
  *
  * Midtrans (hanya sandbox) dikonfigurasi dengan:
  * - MIDTRANS_SERVER_KEY: server key sandbox;
@@ -14,6 +15,7 @@
  */
 import { buatGerbangMidtrans } from "./midtrans";
 import type { GerbangPembayaran } from "./pembayaran";
+import { buatPenerusWebhook, peringatanTiruan, type PenerusPeringatan } from "./peringatan";
 import type { PengirimEmail, PengirimSms, PengirimWhatsApp } from "./pesan";
 import { gerbangTiruan } from "./tiruan-pembayaran";
 import { emailTiruan, smsTiruan, whatsappTiruan } from "./tiruan-pesan";
@@ -23,6 +25,7 @@ export type Adapter = {
   email: PengirimEmail;
   whatsapp: PengirimWhatsApp;
   sms: PengirimSms;
+  peringatan: PenerusPeringatan;
 };
 
 /** Pengganti yang dipasang tes; kosong di luar tes. */
@@ -124,4 +127,18 @@ export function pengirimSms(): PengirimSms {
 /** Benar bila pesan hanya dicatat, tidak sungguh dikirim: kotak keluar tiruan hanya dibuka pada keadaan ini. */
 export function pesanTiruanAktif(): boolean {
   return pengirimEmail().nama === "tiruan" || pengirimWhatsApp().nama === "tiruan" || pengirimSms().nama === "tiruan";
+}
+
+let penerusTersimpan: { url: string; penerus: PenerusPeringatan } | null = null;
+
+/** Saluran peringatan untuk orang yang berjaga. Salah konfigurasi melempar galat dengan pesan yang jelas. */
+export function penerusPeringatan(): PenerusPeringatan {
+  if (pengganti.peringatan) return pengganti.peringatan;
+  const nama = process.env.ADAPTER_PERINGATAN?.trim().toLowerCase() || "tiruan";
+  if (nama === "tiruan") return peringatanTiruan;
+  if (nama !== "webhook") throw new Error(`ADAPTER_PERINGATAN="${nama}" tidak dikenal. Pilihan: tiruan, webhook.`);
+  const url = process.env.URL_WEBHOOK_PERINGATAN?.trim();
+  if (!url) throw new Error("ADAPTER_PERINGATAN=webhook, tetapi URL_WEBHOOK_PERINGATAN belum diisi.");
+  if (penerusTersimpan?.url !== url) penerusTersimpan = { url, penerus: buatPenerusWebhook(url) };
+  return penerusTersimpan.penerus;
 }

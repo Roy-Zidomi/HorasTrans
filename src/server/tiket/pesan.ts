@@ -81,7 +81,7 @@ export function smsTiket(r: RincianPesanan, tautan: string): string {
 // Pemberitahuan perubahan ke penumpang (O-05, O-07)
 // ---------------------------------------------------------------------------
 
-export const JENIS_KABAR = ["bus_diganti", "kursi_diganti", "perjalanan_batal", "refund_po", "refund_selesai"] as const;
+export const JENIS_KABAR = ["bus_diganti", "kursi_diganti", "perjalanan_batal", "refund_po", "refund_selesai", "pengingat_24", "pengingat_3"] as const;
 export type JenisKabar = (typeof JENIS_KABAR)[number];
 /** Bahan isi pemberitahuan. Hanya nomor polisi, nomor kursi, alasan, dan nilai uang; tanpa data pribadi. */
 export type DataKabar = Record<string, string | number | null>;
@@ -100,6 +100,19 @@ const uangDari = (data: DataKabar, kunci: string): string => {
 /** Judul dan kalimat pemberitahuan, dipakai ketiga kanal. Kalimat pertama berdiri sendiri (SMS hanya memuat itu). */
 export function isiKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar): { judul: string; kalimat: string[] } {
   const ruas = `${r.kotaNaik.nama} – ${r.kotaTurun.nama}, ${berangkat(r)}`;
+  if (jenis === "pengingat_24" || jenis === "pengingat_3") {
+    // P-10. Jam ditulis lengkap, bukan "besok" atau "3 jam lagi", supaya tetap benar bila pesannya terlambat sampai.
+    const kursi = r.tiket.filter((t) => t.status === "terjual").map((t) => t.nomorKursi);
+    return {
+      judul: "Pengingat keberangkatan",
+      kalimat: [
+        `Pengingat: bus ${r.kotaNaik.nama} – ${r.kotaTurun.nama} Anda berangkat ${berangkat(r)}.`,
+        `Titik naik: ${r.titikNaik.nama}, ${r.titikNaik.alamat}.`,
+        ...(kursi.length > 0 ? [`Kursi: ${kursi.join(", ")}.`] : []),
+        "Datanglah sebelum jam berangkat dan tunjukkan QR e-tiket tiap penumpang kepada kru saat naik.",
+      ],
+    };
+  }
   if (jenis === "bus_diganti") {
     const tanpaKursi = teksDari(data, "tanpaKursi");
     return {
@@ -163,7 +176,7 @@ export function emailKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar
   const html = `<!doctype html>
 <html lang="id"><body style="margin:0;padding:24px;background:#f6f5f2;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1c1b19">
 <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dedcd6;border-radius:12px;padding:24px">
-<p style="margin:0 0 4px;font-size:13px;color:#6b6963">Horas Trans · Pemberitahuan</p>
+<p style="margin:0 0 4px;font-size:13px;color:#6b6963">Horas Trans · ${jenis === "pengingat_24" || jenis === "pengingat_3" ? "Pengingat" : "Pemberitahuan"}</p>
 <h1 style="margin:0 0 16px;font-size:20px;font-weight:600">${amanHtml(judul)}</h1>
 <p style="margin:0;font-size:13px;color:#6b6963">Kode booking</p>
 <p style="margin:0 0 16px;font-family:'Courier New',monospace;font-size:22px;font-weight:700;letter-spacing:2px">${r.kode}</p>

@@ -10,8 +10,12 @@
  * - Pesanan loket boleh tanpa email; kanal email lalu tidak diantrekan.
  * - Pemberitahuan (bus diganti, kursi pengganti, perjalanan batal, refund) memakai antrean yang
  *   sama. Berbeda dari e-tiket, pemberitahuan tetap dikirim walaupun pesanannya sudah batal.
+ * - Pengingat keberangkatan (P-10) diantrekan worker 24 jam dan 3 jam sebelum bus berangkat dari
+ *   kota naik penumpang, paling banyak sekali per pesanan dan kanal (dijaga indeks unik).
+ * - Pesan yang menyerah dilaporkan sebagai peringatan (Tahap 4), kecuali WhatsApp yang masih
+ *   punya cadangan SMS dan pesan yang memang sudah tidak perlu dikirim.
  */
-import { and, asc, eq, lte } from "drizzle-orm";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db/klien";
 import { pengiriman, peristiwaPesanan, pesanan, type KanalPengiriman, type Pengiriman, type Pesanan } from "@/db/skema";
 import { GalatAturan } from "@/lib/galat";
@@ -19,12 +23,13 @@ import { samarkanEmail, samarkanTelepon } from "@/lib/pesanan";
 import { pengirimEmail, pengirimSms, pengirimWhatsApp } from "../adapter";
 import type { HasilKirim } from "../adapter/pesan";
 import { catatPercobaan, periksaJatah, tulisTunggu } from "../auth/batas-laju";
+import { laporkan } from "../pemantauan";
 import { pdfTiket } from "../tiket/pdf";
 import { emailKabar, emailTiket, JENIS_KABAR, smsKabar, smsTiket, whatsappKabar, whatsappTiket, type DataKabar, type JenisKabar } from "../tiket/pesan";
 import { tautanTiket } from "../tiket/tautan";
 import { urai, z } from "../validasi";
 import { wajibAksesPesanan, type Pemesan } from "./akses";
-import { muatRincian } from "./rincian";
+import { muatRincian, type RincianPesanan } from "./rincian";
 
 /** Jumlah percobaan per kanal sebelum menyerah. WhatsApp cepat menyerah supaya SMS segera menyusul. */
 const MAKS_COBA: Record<KanalPengiriman, number> = { email: 5, whatsapp: 2, sms: 3 };
@@ -88,8 +93,80 @@ async function ambilSatu(sekarang: Date, pesananId?: string): Promise<Pengiriman
   });
 }
 
-async function kirim(baris: Pengiriman, p: Pesanan, sekarang: Date): Promise<HasilKirim> {
-  const r = await muatRincian(db, p, sekarang);
+// ---------------------------------------------------------------------------
+// Pengingat keberangkatan (P-10)
+// ---------------------------------------------------------------------------
+
+/**
+ * Tiap pengingat jatuh tempo `jam` jam sebelum bus berangkat dari kota naik penumpang.
+ * Bila worker terlambat (mati sebentar, antrean panjang), pengingat masih dikirim sampai
+ * `batasMenit` menit sebelum berangkat; lewat dari itu dilewatkan, karena pengingat yang
+ * datang terlalu dekat dengan jam berangkat tidak lagi berguna.
+ */
+export const PENGINGAT = {
+  pengingat_24: { jam: 24, batasMenit: 12 * 60 },
+  pengingat_3: { jam: 3, batasMenit: 60 },
+} as const;
+export type JenisPengingat = keyof typeof PENGINGAT;
+
+const jenisPengingat = (jenis: string): JenisPengingat | null => (jenis in PENGINGAT ? (jenis as JenisPengingat) : null);
+
+export type HasilPengingat = Record<JenisPengingat, number>;
+
+/**
+ * P-10: mengantrekan pengingat yang sudah jatuh tempo. Dipanggil worker tiap beberapa menit.
+ *
+ * Yang diingatkan: pesanan berstatus tiket terbit, masih punya tiket berlaku, pada perjalanan
+ * yang tidak dibatalkan. Pesanan yang tiketnya baru terbit setelah jatuh tempo sebuah pengingat
+ * tidak menerima pengingat itu (penumpang baru saja menerima e-tiketnya).
+ * Aman dijalankan berulang dan oleh beberapa worker: indeks unik menolak pengingat kembar.
+ */
+export async function antrekanPengingat(opsi: { sekarang?: Date; maks?: number } = {}): Promise<HasilPengingat> {
+  const sekarang = opsi.sekarang ?? new Date();
+  const iso = sekarang.toISOString();
+  const hasil: HasilPengingat = { pengingat_24: 0, pengingat_3: 0 };
+  for (const jenis of Object.keys(PENGINGAT) as JenisPengingat[]) {
+    const { jam, batasMenit } = PENGINGAT[jenis];
+    const calon = await db.execute<{ id: string; email: string | null; telepon: string }>(sql`
+      SELECT p.id, p.email, p.telepon
+      FROM pesanan p
+      JOIN perjalanan pj ON pj.id = p.perjalanan_id AND pj.status = 'terjadwal'
+      JOIN perjalanan_kota pk ON pk.perjalanan_id = p.perjalanan_id AND pk.urutan = p.urutan_naik
+      WHERE p.status = 'terbit'
+        AND pk.berangkat_pada - make_interval(hours => ${jam}) <= ${iso}::timestamptz
+        AND pk.berangkat_pada - make_interval(mins => ${batasMenit}) > ${iso}::timestamptz
+        AND p.terbit_pada <= pk.berangkat_pada - make_interval(hours => ${jam})
+        AND EXISTS (SELECT 1 FROM tiket t WHERE t.pesanan_id = p.id AND t.status = 'terjual')
+        AND NOT EXISTS (SELECT 1 FROM pengiriman g WHERE g.pesanan_id = p.id AND g.jenis = ${jenis})
+      ORDER BY pk.berangkat_pada, p.id
+      LIMIT ${opsi.maks ?? 500}
+    `);
+    for (const p of calon) {
+      const baris = (["email", "whatsapp"] as const).flatMap((k) => {
+        const tujuan = k === "email" ? p.email : p.telepon;
+        return tujuan ? [{ pesananId: p.id, kanal: k, jenis, tujuan, cobaBerikutPada: sekarang }] : [];
+      });
+      if (baris.length === 0) continue;
+      const masuk = await db
+        .insert(pengiriman)
+        .values(baris)
+        .onConflictDoNothing({ target: [pengiriman.pesananId, pengiriman.jenis, pengiriman.kanal], where: sql`jenis IN ('pengingat_24', 'pengingat_3')` })
+        .returning({ id: pengiriman.id });
+      if (masuk.length > 0) hasil[jenis] += 1;
+    }
+  }
+  return hasil;
+}
+
+/** Pengingat yang sudah tidak ada gunanya dikirim: tiket tidak berlaku lagi, perjalanan batal, atau bus sudah berangkat. */
+function pengingatBasi(r: RincianPesanan, sekarang: Date): string | null {
+  if (r.statusPerjalanan !== "terjadwal") return "Perjalanan dibatalkan; pengingat tidak dikirim.";
+  if (!r.tiket.some((t) => t.status === "terjual")) return "Tidak ada tiket yang masih berlaku; pengingat tidak dikirim.";
+  if (r.berangkatPada <= sekarang) return "Bus sudah berangkat; pengingat tidak dikirim.";
+  return null;
+}
+
+async function kirim(baris: Pengiriman, p: Pesanan, r: RincianPesanan): Promise<HasilKirim> {
   const tautan = tautanTiket(p.kodeBooking, p.versiAkses);
   const kabar = jenisKabar(baris.jenis);
   if (kabar) {
@@ -109,14 +186,21 @@ type Akhir = "terkirim" | "gagal" | "ditunda";
 async function prosesSatu(baris: Pengiriman, sekarang: Date): Promise<Akhir> {
   const [p] = await db.select().from(pesanan).where(eq(pesanan.id, baris.pesananId));
   let hasil: HasilKirim;
-  // E-tiket hanya untuk pesanan yang tiketnya berlaku; pemberitahuan justru sering tentang pesanan yang batal.
-  const layakKirim = p !== undefined && (baris.jenis !== "tiket" || p.status === "terbit");
+  // E-tiket dan pengingat hanya untuk pesanan yang tiketnya berlaku; pemberitahuan justru sering tentang pesanan yang batal.
+  let layakKirim = p !== undefined && ((baris.jenis !== "tiket" && !jenisPengingat(baris.jenis)) || p.status === "terbit");
   if (!p || !layakKirim) {
     // Pesanan dibatalkan sebelum pesannya terkirim: tiketnya sudah tidak berlaku, jangan dikirim.
     hasil = { ok: false, galat: "Pesanan tidak lagi berstatus tiket terbit.", sementara: false };
   } else {
     try {
-      hasil = await kirim(baris, p, sekarang);
+      const r = await muatRincian(db, p, sekarang);
+      const basi = jenisPengingat(baris.jenis) ? pengingatBasi(r, sekarang) : null;
+      if (basi) {
+        layakKirim = false;
+        hasil = { ok: false, galat: basi, sementara: false };
+      } else {
+        hasil = await kirim(baris, p, r);
+      }
     } catch (e) {
       // Adapter yang melempar galat diperlakukan sebagai gangguan sementara.
       hasil = { ok: false, galat: e instanceof Error ? e.message : String(e), sementara: true };
@@ -148,6 +232,24 @@ async function prosesSatu(baris: Pengiriman, sekarang: Date): Promise<Akhir> {
         .values({ pesananId: baris.pesananId, kanal: "sms", jenis: baris.jenis, data: baris.data, pemicu: "cadangan", tujuan: baris.tujuan, cobaBerikutPada: sekarang });
     }
   });
+  // WhatsApp yang menyerah masih punya cadangan SMS; yang dilaporkan adalah kanal yang sudah tidak punya jalan lain.
+  if (p && layakKirim && baris.kanal !== "whatsapp") {
+    // Kanal lain bisa sudah sampai, masih dicoba, atau ikut gagal: tiga keadaan itu butuh tindakan yang berbeda.
+    const lain = await db
+      .select({ status: pengiriman.status })
+      .from(pengiriman)
+      .where(and(eq(pengiriman.pesananId, p.id), eq(pengiriman.jenis, baris.jenis)));
+    const kanalLain = lain.some((l) => l.status === "terkirim") ? "sampai" : lain.some((l) => l.status === "antre") ? "antre" : "gagal";
+    const TULIS_LAIN = { sampai: "Kanal lain sudah sampai.", antre: "Kanal lain masih dicoba.", gagal: "Belum ada kanal yang sampai; hubungi penumpang." } as const;
+    const kanal = baris.kanal === "email" ? "email" : "SMS (cadangan WhatsApp)";
+    const apa = baris.jenis === "tiket" ? "E-tiket" : jenisPengingat(baris.jenis) ? "Pengingat keberangkatan" : "Pemberitahuan";
+    await laporkan({
+      jenis: baris.jenis === "tiket" ? "tiket_tidak_terkirim" : "pesan_tidak_terkirim",
+      kunci: `${p.kodeBooking}:${baris.jenis}:${baris.kanal}`,
+      ringkasan: `${apa} pesanan ${p.kodeBooking} tidak terkirim lewat ${kanal} setelah ${baris.percobaan} percobaan. ${TULIS_LAIN[kanalLain]}`,
+      data: { kode: p.kodeBooking, kanal: baris.kanal, isi: baris.jenis, percobaan: baris.percobaan, kanalLain },
+    });
+  }
   return "gagal";
 }
 
