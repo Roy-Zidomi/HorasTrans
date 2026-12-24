@@ -182,6 +182,7 @@ Lihat [.env.example](.env.example). Yang wajib: `DATABASE_URL`, `AUTH_SECRET`, `
 - `KUNCI_ENKRIPSI` mengenkripsi rahasia verifikasi dua langkah di basis data. Bila kunci ini diganti, semua staf harus mendaftar ulang verifikasi dua langkah (admin bisa mengatur ulang lewat menu Akun staf).
 - `AUTH_SECRET` juga menandatangani cookie akses pesanan tamu dan tautan tiket. Bila diganti, tautan tiket di pesan lama tidak berlaku; tamu tetap bisa membuka pesanannya lewat halaman cek pesanan.
 - `URL_APLIKASI` dipakai untuk tautan tiket di pesan dan alamat webhook gateway tiruan.
+- `JUMLAH_PROXY_TEPERCAYA` menentukan butir `X-Forwarded-For` mana yang dipercaya sebagai alamat pengunjung untuk batas percobaan dan batas pesanan belum dibayar: 1 untuk Caddy saja (bawaan), 2 bila ada CDN di depannya, 0 tanpa proxy. Nilai yang salah membuat semua pengunjung terhitung sebagai satu alamat atau membuat alamat bisa dikarang.
 
 ## Yang sengaja belum ada
 

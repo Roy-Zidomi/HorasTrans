@@ -100,6 +100,7 @@ Butir lain (2, 4 sampai 16, 24 sampai 32, 36, 37, 43, 46, 52) juga belum dikonfi
 | D12 | Uji beban diulang di server sungguhan | Baru di mesin pengembang | ☐ |
 | D13 | Verifikasi dua langkah terpasang untuk semua akun staf | Dipaksa sistem pada login pertama | ☐ |
 | D14 | Akun contoh dari seed yang tidak dipakai dinonaktifkan | Belum | ☐ |
+| D15 | Aplikasi melihat alamat pengunjung yang sebenarnya di belakang Caddy. Cara periksa: buka Cek pesanan dari dua jaringan berbeda, salah isi 10 kali dari jaringan pertama sampai ditolak, lalu pastikan jaringan kedua belum ditolak. Bila ada CDN di depan Caddy, `JUMLAH_PROXY_TEPERCAYA=2` dan Caddy diberi `trusted_proxies` | Belum bisa diuji tanpa server. Bila salah, semua pengunjung terhitung sebagai satu alamat: batas percobaan dan batas pesanan belum dibayar per alamat (3) menolak pengunjung sah | ☐ |
 
 ## E. Pengaturan percontohan
 

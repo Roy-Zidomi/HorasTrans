@@ -240,7 +240,7 @@ Aturan lapisan: halaman dan server action tidak pernah menyentuh basis data atau
 | `/pesanan/[kode]/unduh` | P-08: e-tiket PDF | Pemegang akses |
 | `/cek-pesanan` | P-08: buka pesanan dengan kode booking dan email atau nomor telepon; percobaan dibatasi | Publik |
 | `/pesanan-saya` | Daftar pesanan akun | Penumpang yang masuk |
-| `/t/[token]` | Tautan tiket dari email, WhatsApp, atau SMS: memeriksa tanda tangan, memberi akses, lalu membuka halaman pesanan | Pemegang tautan |
+| `/t/[token]` | Tautan tiket dari email, WhatsApp, atau SMS: memeriksa tanda tangan dan batas waktunya, memberi akses lihat, lalu membuka halaman pesanan. Membatalkan tetap butuh kode booking + kontak (K-379, K-380) | Pemegang tautan |
 | `/tiruan/bayar/[referensi]` | Simulator gateway tiruan: bayar, bayar terlambat, gagalkan, kirim notifikasi dua kali | Hanya ada selama gateway tiruan aktif |
 | `/tiruan/pesan` | Kotak keluar email, WhatsApp, dan SMS tiruan | Terbuka saat pengembangan; di build produksi hanya admin |
 
