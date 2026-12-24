@@ -11,7 +11,7 @@
  * siapa pun yang membuka simulator bisa "membayar" tanpa uang.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db/klien";
 import { gatewayTiruan } from "@/db/skema";
 import { urlAplikasi } from "../konfig";
@@ -89,6 +89,14 @@ export const gerbangTiruan: GerbangPembayaran = {
       .update(gatewayTiruan)
       .set({ status: "dibatalkan" })
       .where(and(eq(gatewayTiruan.referensi, referensi), eq(gatewayTiruan.status, "menunggu")));
+  },
+
+  async laporanLunas(awal, akhir) {
+    const baris = await db
+      .select({ referensi: gatewayTiruan.referensi, nilai: gatewayTiruan.nilai, dibayarPada: gatewayTiruan.dibayarPada })
+      .from(gatewayTiruan)
+      .where(and(eq(gatewayTiruan.status, "lunas"), gte(gatewayTiruan.dibayarPada, awal), lt(gatewayTiruan.dibayarPada, akhir)));
+    return baris.flatMap((b) => (b.dibayarPada ? [{ referensi: b.referensi, nilai: b.nilai, dibayarPada: b.dibayarPada }] : []));
   },
 
   uraiNotifikasi(badanMentah, header) {

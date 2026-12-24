@@ -878,7 +878,10 @@ export const rekonsiliasiHarian = pgTable(
   "rekonsiliasi_harian",
   {
     tanggal: date("tanggal", { mode: "string" }).primaryKey(),
-    /** Selisih saat ditutup, rupiah: sistem dikurangi gateway, dan sistem dikurangi setoran kas. */
+    /**
+     * Selisih saat ditutup, rupiah: jumlah nilai mutlak perbedaan per transaksi gateway, dan per
+     * petugas antara uang tunai yang dicatat sistem dan setorannya. Nol berarti semuanya cocok.
+     */
     selisihGateway: integer("selisih_gateway").notNull(),
     selisihKas: integer("selisih_kas").notNull(),
     penjelasan: text("penjelasan"),

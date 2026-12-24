@@ -73,6 +73,9 @@ export class GalatGateway extends Error {
   }
 }
 
+/** Satu transaksi yang dananya sudah diterima gateway, menurut catatan gateway sendiri. */
+export type TransaksiLunasGateway = { referensi: string; nilai: number; dibayarPada: Date };
+
 export interface GerbangPembayaran {
   readonly nama: string;
   buatTransaksi(permintaan: PermintaanTransaksi): Promise<TransaksiDibuat>;
@@ -88,4 +91,10 @@ export interface GerbangPembayaran {
    * Melempar GalatTandaTangan bila tanda tangan tidak cocok atau isi tidak terbaca.
    */
   uraiNotifikasi(badanMentah: string, header: Headers): KabarPembayaran;
+  /**
+   * Opsional (O-07): transaksi yang dananya diterima gateway pada selang waktu [awal, akhir),
+   * menurut catatan gateway. Dipakai rekonsiliasi harian. Adapter yang tidak menyediakannya
+   * dibandingkan per transaksi lewat `cekStatus`.
+   */
+  laporanLunas?(awal: Date, akhir: Date): Promise<TransaksiLunasGateway[]>;
 }
