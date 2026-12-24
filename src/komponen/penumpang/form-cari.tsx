@@ -19,6 +19,7 @@ export function FormCari({
   pasangan,
   hariIni,
   awal,
+  aksi = "/cari",
 }: {
   kota: Kota[];
   /** Pasangan [asal, tujuan] yang dilayani. */
@@ -26,6 +27,8 @@ export function FormCari({
   /** Tanggal hari ini (WIB), batas bawah isian tanggal. */
   hariIni: string;
   awal?: { asal?: number | null; tujuan?: number | null; tanggal?: string | null; penumpang?: number };
+  /** Alamat tujuan form: pencarian web atau layar loket. */
+  aksi?: "/cari" | "/loket";
 }) {
   const asalSah = useMemo(() => kota.filter((k) => pasangan.some(([a]) => a === k.id)), [kota, pasangan]);
   const tujuanDari = (asal: number) => kota.filter((k) => pasangan.some(([a, t]) => a === asal && t === k.id));
@@ -47,7 +50,7 @@ export function FormCari({
   }
 
   return (
-    <Form action="/cari" className="flex flex-col gap-4">
+    <Form action={aksi} className="flex flex-col gap-4">
       {/* Kota asal dan tujuan dihubungkan garis rute: titik berlubang untuk naik, titik terisi untuk turun. */}
       <div className="relative grid grid-cols-[1.25rem_minmax(0,1fr)_2.75rem] gap-x-3 gap-y-4">
         <span aria-hidden className="absolute top-[42px] left-1 size-3 rounded-full border-2 border-aksen bg-permukaan" />
