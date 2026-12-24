@@ -76,3 +76,106 @@ export function whatsappTiket(r: RincianPesanan, tautan: string): string {
 export function smsTiket(r: RincianPesanan, tautan: string): string {
   return `Horas Trans ${r.kode}: ${r.kotaNaik.nama}-${r.kotaTurun.nama} ${formatJam(r.berangkatPada)} WIB. Tiket: ${tautan}`;
 }
+
+// ---------------------------------------------------------------------------
+// Pemberitahuan perubahan ke penumpang (O-05, O-07)
+// ---------------------------------------------------------------------------
+
+export const JENIS_KABAR = ["bus_diganti", "kursi_diganti", "perjalanan_batal", "refund_po", "refund_selesai"] as const;
+export type JenisKabar = (typeof JENIS_KABAR)[number];
+/** Bahan isi pemberitahuan. Hanya nomor polisi, nomor kursi, alasan, dan nilai uang; tanpa data pribadi. */
+export type DataKabar = Record<string, string | number | null>;
+
+const LABEL_SALURAN: Record<string, string> = { transfer_bank: "transfer bank", tunai: "uang tunai", gateway: "metode pembayaran semula" };
+
+const teksDari = (data: DataKabar, kunci: string): string => {
+  const nilai = data[kunci];
+  return nilai == null ? "" : String(nilai);
+};
+const uangDari = (data: DataKabar, kunci: string): string => {
+  const nilai = data[kunci];
+  return typeof nilai === "number" && Number.isInteger(nilai) ? formatRupiah(nilai) : "";
+};
+
+/** Judul dan kalimat pemberitahuan, dipakai ketiga kanal. Kalimat pertama berdiri sendiri (SMS hanya memuat itu). */
+export function isiKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar): { judul: string; kalimat: string[] } {
+  const ruas = `${r.kotaNaik.nama} – ${r.kotaTurun.nama}, ${berangkat(r)}`;
+  if (jenis === "bus_diganti") {
+    const tanpaKursi = teksDari(data, "tanpaKursi");
+    return {
+      judul: "Bus perjalanan Anda diganti",
+      kalimat: [
+        `Bus untuk perjalanan ${ruas} diganti dari ${teksDari(data, "busLama")} menjadi ${teksDari(data, "busBaru")}.`,
+        ...(teksDari(data, "alasan") ? [`Alasan: ${teksDari(data, "alasan")}.`] : []),
+        tanpaKursi
+          ? `Kursi ${tanpaKursi} tidak ada di bus pengganti. Kami akan menetapkan kursi pengganti atau mengembalikan dana tiket itu 100%, lalu mengabari Anda.`
+          : "Nomor kursi, jam berangkat, dan titik naik Anda tidak berubah.",
+      ],
+    };
+  }
+  if (jenis === "kursi_diganti") {
+    return {
+      judul: "Kursi pengganti sudah ditetapkan",
+      kalimat: [
+        `Kursi ${teksDari(data, "dari")} pada perjalanan ${ruas} diganti menjadi kursi ${teksDari(data, "ke")}.`,
+        "E-tiket dan QR Anda tetap berlaku. Buka tautan tiket untuk melihat nomor kursi terbaru.",
+      ],
+    };
+  }
+  if (jenis === "perjalanan_batal") {
+    const nilai = uangDari(data, "nilai");
+    return {
+      judul: "Perjalanan dibatalkan Horas Trans",
+      kalimat: [
+        `Perjalanan ${ruas} dibatalkan Horas Trans.`,
+        ...(teksDari(data, "alasan") ? [`Alasan: ${teksDari(data, "alasan")}.`] : []),
+        nilai ? `Dana ${nilai} dikembalikan penuh, termasuk biaya layanan. Tim kami akan menghubungi Anda untuk pengirimannya.` : "Pesanan ini belum dibayar, jadi tidak ada dana yang perlu dikembalikan.",
+        "Mohon maaf atas perubahan ini.",
+      ],
+    };
+  }
+  if (jenis === "refund_po") {
+    return {
+      judul: "Dana tiket dikembalikan",
+      kalimat: [
+        `Kursi ${teksDari(data, "kursi")} pada perjalanan ${ruas} tidak tersedia di bus pengganti, jadi dana tiket itu sebesar ${uangDari(data, "nilai")} dikembalikan penuh.`,
+        "Tim kami akan menghubungi Anda untuk pengirimannya. Tiket lain pada pesanan ini tetap berlaku.",
+      ],
+    };
+  }
+  const saluran = LABEL_SALURAN[teksDari(data, "saluran")] ?? "transfer";
+  return {
+    judul: "Refund sudah dikirim",
+    kalimat: [
+      `Refund ${uangDari(data, "nilai")} untuk pesanan ${r.kode} sudah dikirim lewat ${saluran}.`,
+      ...(teksDari(data, "referensi") ? [`Nomor bukti: ${teksDari(data, "referensi")}.`] : []),
+    ],
+  };
+}
+
+export function emailKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar, tautan: string): { subjek: string; teks: string; html: string } {
+  const { judul, kalimat } = isiKabar(jenis, r, data);
+  const teks = [judul, "", `Kode booking: ${r.kode}`, ...kalimat, "", `Rincian pesanan: ${tautan}`].join("\n");
+  const html = `<!doctype html>
+<html lang="id"><body style="margin:0;padding:24px;background:#f6f5f2;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#1c1b19">
+<div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dedcd6;border-radius:12px;padding:24px">
+<p style="margin:0 0 4px;font-size:13px;color:#6b6963">Horas Trans · Pemberitahuan</p>
+<h1 style="margin:0 0 16px;font-size:20px;font-weight:600">${amanHtml(judul)}</h1>
+<p style="margin:0;font-size:13px;color:#6b6963">Kode booking</p>
+<p style="margin:0 0 16px;font-family:'Courier New',monospace;font-size:22px;font-weight:700;letter-spacing:2px">${r.kode}</p>
+${kalimat.map((k) => `<p style="margin:0 0 12px">${amanHtml(k)}</p>`).join("\n")}
+<p style="margin:20px 0 0"><a href="${amanHtml(tautan)}" style="display:inline-block;background:#1c1b19;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px">Buka rincian pesanan</a></p>
+</div>
+</body></html>`;
+  return { subjek: `Horas Trans ${r.kode}: ${judul}`, teks, html };
+}
+
+export function whatsappKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar, tautan: string): string {
+  const { judul, kalimat } = isiKabar(jenis, r, data);
+  return [`*${judul}*`, `Kode booking: *${r.kode}*`, "", ...kalimat, "", `Rincian pesanan: ${tautan}`].join("\n");
+}
+
+/** Cadangan saat WhatsApp gagal: kalimat pokoknya saja, dengan tautan. */
+export function smsKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar, tautan: string): string {
+  return `Horas Trans ${r.kode}: ${isiKabar(jenis, r, data).kalimat[0]} Rincian: ${tautan}`;
+}

@@ -1,5 +1,5 @@
 /**
- * Pengiriman e-tiket (P-07, P-08, Aturan 8).
+ * Pengiriman e-tiket (P-07, P-08, Aturan 8) dan pemberitahuan perubahan ke penumpang (O-05, O-07).
  *
  * - Saat tiket terbit, satu baris antrean dibuat untuk email dan satu untuk WhatsApp, di
  *   transaksi yang sama dengan penerbitan. Pengirimannya terjadi setelah transaksi selesai,
@@ -7,6 +7,9 @@
  * - Tiap kanal berdiri sendiri. Email gagal tidak menahan WhatsApp, dan sebaliknya.
  * - WhatsApp yang gagal diganti SMS berisi tautan tiket.
  * - Antrean diproses langsung setelah pembayaran terkonfirmasi dan diulang oleh worker.
+ * - Pesanan loket boleh tanpa email; kanal email lalu tidak diantrekan.
+ * - Pemberitahuan (bus diganti, kursi pengganti, perjalanan batal, refund) memakai antrean yang
+ *   sama. Berbeda dari e-tiket, pemberitahuan tetap dikirim walaupun pesanannya sudah batal.
  */
 import { and, asc, eq, lte } from "drizzle-orm";
 import { db, type Tx } from "@/db/klien";
@@ -17,7 +20,7 @@ import { pengirimEmail, pengirimSms, pengirimWhatsApp } from "../adapter";
 import type { HasilKirim } from "../adapter/pesan";
 import { catatPercobaan, periksaJatah, tulisTunggu } from "../auth/batas-laju";
 import { pdfTiket } from "../tiket/pdf";
-import { emailTiket, smsTiket, whatsappTiket } from "../tiket/pesan";
+import { emailKabar, emailTiket, JENIS_KABAR, smsKabar, smsTiket, whatsappKabar, whatsappTiket, type DataKabar, type JenisKabar } from "../tiket/pesan";
 import { tautanTiket } from "../tiket/tautan";
 import { urai, z } from "../validasi";
 import { wajibAksesPesanan, type Pemesan } from "./akses";
@@ -41,9 +44,28 @@ export async function antrekanTiket(
   pemicu: "otomatis" | "kirim_ulang" = "otomatis",
   kanal: readonly KanalPengiriman[] = ["email", "whatsapp"],
 ): Promise<void> {
-  await tx.insert(pengiriman).values(
-    kanal.map((k) => ({ pesananId: p.id, kanal: k, pemicu, tujuan: k === "email" ? p.email : p.telepon, cobaBerikutPada: sekarang })),
-  );
+  const baris = kanal.flatMap((k) => {
+    const tujuan = k === "email" ? p.email : p.telepon;
+    return tujuan ? [{ pesananId: p.id, kanal: k, pemicu, tujuan, cobaBerikutPada: sekarang }] : [];
+  });
+  if (baris.length > 0) await tx.insert(pengiriman).values(baris);
+}
+
+/**
+ * Mengantrekan pemberitahuan ke penumpang lewat email (bila ada) dan WhatsApp. Dipanggil di
+ * dalam transaksi yang mengubah perjalanan atau refundnya, supaya perubahan tanpa pemberitahuan
+ * tidak mungkin tersimpan (O-05).
+ */
+export async function antrekanKabar(tx: Tx, p: Pick<Pesanan, "id" | "email" | "telepon">, sekarang: Date, jenis: JenisKabar, data: DataKabar): Promise<void> {
+  const baris = (["email", "whatsapp"] as const).flatMap((k) => {
+    const tujuan = k === "email" ? p.email : p.telepon;
+    return tujuan ? [{ pesananId: p.id, kanal: k, jenis, data, tujuan, cobaBerikutPada: sekarang }] : [];
+  });
+  if (baris.length > 0) await tx.insert(pengiriman).values(baris);
+}
+
+function jenisKabar(jenis: string): JenisKabar | null {
+  return JENIS_KABAR.find((j) => j === jenis) ?? null;
 }
 
 /** Mengambil satu baris yang sudah waktunya dikirim dan memegangnya, supaya tidak dikirim dua proses sekaligus. */
@@ -69,6 +91,13 @@ async function ambilSatu(sekarang: Date, pesananId?: string): Promise<Pengiriman
 async function kirim(baris: Pengiriman, p: Pesanan, sekarang: Date): Promise<HasilKirim> {
   const r = await muatRincian(db, p, sekarang);
   const tautan = tautanTiket(p.kodeBooking, p.versiAkses);
+  const kabar = jenisKabar(baris.jenis);
+  if (kabar) {
+    const data = baris.data ?? {};
+    if (baris.kanal === "sms") return pengirimSms().kirim({ kepada: baris.tujuan, teks: smsKabar(kabar, r, data, tautan) });
+    if (baris.kanal === "whatsapp") return pengirimWhatsApp().kirim({ kepada: baris.tujuan, teks: whatsappKabar(kabar, r, data, tautan) });
+    return pengirimEmail().kirim({ kepada: baris.tujuan, ...emailKabar(kabar, r, data, tautan) });
+  }
   if (baris.kanal === "sms") return pengirimSms().kirim({ kepada: baris.tujuan, teks: smsTiket(r, tautan) });
   const lampiran = { nama: `e-tiket-${p.kodeBooking}.pdf`, tipe: "application/pdf", isi: Buffer.from(await pdfTiket(r)) };
   if (baris.kanal === "whatsapp") return pengirimWhatsApp().kirim({ kepada: baris.tujuan, teks: whatsappTiket(r, tautan), lampiran });
@@ -80,7 +109,9 @@ type Akhir = "terkirim" | "gagal" | "ditunda";
 async function prosesSatu(baris: Pengiriman, sekarang: Date): Promise<Akhir> {
   const [p] = await db.select().from(pesanan).where(eq(pesanan.id, baris.pesananId));
   let hasil: HasilKirim;
-  if (!p || p.status !== "terbit") {
+  // E-tiket hanya untuk pesanan yang tiketnya berlaku; pemberitahuan justru sering tentang pesanan yang batal.
+  const layakKirim = p !== undefined && (baris.jenis !== "tiket" || p.status === "terbit");
+  if (!p || !layakKirim) {
     // Pesanan dibatalkan sebelum pesannya terkirim: tiketnya sudah tidak berlaku, jangan dikirim.
     hasil = { ok: false, galat: "Pesanan tidak lagi berstatus tiket terbit.", sementara: false };
   } else {
@@ -111,8 +142,10 @@ async function prosesSatu(baris: Pengiriman, sekarang: Date): Promise<Akhir> {
   await db.transaction(async (tx) => {
     await tx.update(pengiriman).set({ status: "gagal", cobaBerikutPada: null, galatTerakhir: galat }).where(eq(pengiriman.id, baris.id));
     // ATURAN 8: bila WhatsApp gagal, kirim SMS berisi tautan tiket.
-    if (baris.kanal === "whatsapp" && p?.status === "terbit") {
-      await tx.insert(pengiriman).values({ pesananId: baris.pesananId, kanal: "sms", pemicu: "cadangan", tujuan: baris.tujuan, cobaBerikutPada: sekarang });
+    if (baris.kanal === "whatsapp" && layakKirim) {
+      await tx
+        .insert(pengiriman)
+        .values({ pesananId: baris.pesananId, kanal: "sms", jenis: baris.jenis, data: baris.data, pemicu: "cadangan", tujuan: baris.tujuan, cobaBerikutPada: sekarang });
     }
   });
   return "gagal";
@@ -144,6 +177,7 @@ export async function kirimUlangTiket(pemesan: Pemesan, kode: unknown, masukan: 
   const p = await wajibAksesPesanan(pemesan, kode);
   const { kanal } = urai(skemaKirimUlang, masukan);
   if (p.status !== "terbit") throw new GalatAturan("Tiket hanya bisa dikirim ulang selama pesanan berstatus tiket terbit.");
+  if (kanal === "email" && !p.email) throw new GalatAturan("Pesanan ini tidak punya alamat email. Pilih WhatsApp.");
 
   const kunci = `kirim-ulang:${p.id}`;
   const jatah = await periksaJatah(db, kunci, BATAS_KIRIM_ULANG);
@@ -163,12 +197,12 @@ export async function kirimUlangTiket(pemesan: Pemesan, kode: unknown, masukan: 
 
   const baris = await db.select().from(pengiriman).where(eq(pengiriman.pesananId, p.id)).orderBy(asc(pengiriman.id));
   const terakhir = baris.findLast((b) => b.kanal === kanal && b.pemicu === "kirim_ulang");
-  const sms = baris.findLast((b) => b.kanal === "sms" && b.pemicu === "cadangan");
+  const sms = baris.findLast((b) => b.kanal === "sms" && b.pemicu === "cadangan" && b.jenis === "tiket");
   const lewatSms = kanal === "whatsapp" && terakhir?.status === "gagal" && sms?.status === "terkirim";
   return {
     kanal,
     terkirim: terakhir?.status === "terkirim" || lewatSms,
-    tujuan: kanal === "email" ? samarkanEmail(p.email) : samarkanTelepon(p.telepon),
+    tujuan: kanal === "email" ? samarkanEmail(p.email ?? "") : samarkanTelepon(p.telepon),
     lewatSms,
   };
 }
