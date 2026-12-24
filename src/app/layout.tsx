@@ -1,18 +1,28 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { NAMA_PO } from "@/lib/merek";
 import "./globals.css";
 
-const plexSans = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+/**
+ * IBM Plex disimpan di repo (src/app/huruf, lisensi SIL OFL 1.1), bukan diambil dari Google Fonts
+ * saat build. Build dan image Docker jadi bisa dibuat tanpa akses ke server luar, dan peramban
+ * pengunjung tidak menghubungi pihak ketiga.
+ */
+const plexSans = localFont({
+  src: [
+    { path: "./huruf/ibm-plex-sans-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./huruf/ibm-plex-sans-latin-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "./huruf/ibm-plex-sans-latin-600-normal.woff2", weight: "600", style: "normal" },
+  ],
   variable: "--font-plex-sans",
   display: "swap",
 });
 
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const plexMono = localFont({
+  src: [
+    { path: "./huruf/ibm-plex-mono-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./huruf/ibm-plex-mono-latin-500-normal.woff2", weight: "500", style: "normal" },
+  ],
   variable: "--font-plex-mono",
   display: "swap",
 });

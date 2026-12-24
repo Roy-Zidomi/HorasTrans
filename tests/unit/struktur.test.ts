@@ -247,3 +247,16 @@ describe("tes peramban: galat di peramban menggagalkan tes", () => {
     expect(pelanggar).toEqual([]);
   });
 });
+
+describe("Build tidak bergantung pada server luar", () => {
+  it("huruf dimuat dari berkas di repo, bukan diunduh dari Google Fonts saat build", () => {
+    const pemakai = semua.filter((f) => /next\/font\/google|fonts\.googleapis\.com|fonts\.gstatic\.com/.test(readFileSync(f, "utf8"))).map(relatif);
+    expect(pemakai).toEqual([]);
+
+    const tataLetak = readFileSync(path.join(AKAR, "app/layout.tsx"), "utf8");
+    const jalur = [...tataLetak.matchAll(/path: "(\.\/huruf\/[^"]+)"/g)].map((m) => m[1]!);
+    expect(jalur.length).toBeGreaterThanOrEqual(5);
+    for (const j of jalur) expect(statSync(path.join(AKAR, "app", j)).size, j).toBeGreaterThan(5_000);
+    expect(readFileSync(path.join(AKAR, "app/huruf/LISENSI-OFL.txt"), "utf8")).toContain("SIL Open Font License");
+  });
+});
