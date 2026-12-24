@@ -320,9 +320,16 @@ export async function daftarPesananSaya(pemesan: Pemesan): Promise<BarisPesananS
   }));
 }
 
-/** ATURAN 9: batas percobaan membuka pesanan, per alamat IP dan per kode booking. */
+/**
+ * ATURAN 9: batas percobaan membuka pesanan.
+ * - per alamat: 10 percobaan, kode apa pun;
+ * - per kode booking dari satu alamat: 5 kali salah. Dipegang per alamat supaya orang yang hanya
+ *   tahu kode booking tidak bisa mengunci pemilik sahnya dengan lima tebakan asal;
+ * - per kode booking dari semua alamat: 50 kali salah, supaya tebakan dari banyak alamat tetap berhenti.
+ */
 const BATAS_CEK_IP = { maks: 10, jendelaDetik: 15 * 60 };
 const BATAS_CEK_KODE = { maks: 5, jendelaDetik: 15 * 60 };
+const BATAS_CEK_KODE_SEMUA = { maks: 50, jendelaDetik: 15 * 60 };
 const PESAN_CEK_SALAH = "Kode booking atau kontak tidak cocok. Periksa lagi keduanya.";
 
 const skemaCek = z.object({
@@ -343,11 +350,14 @@ export async function bukaPesananTamu(masukan: unknown, konteks: { ip: string | 
   if (!kontak.success) throw new GalatValidasi({ kontak: [kontak.error.issues[0]?.message ?? "Isi email atau nomor telepon pemesan."] });
 
   const kunciIp = `cek-pesanan:ip:${konteks.ip ?? "tidak-diketahui"}`;
-  const kunciKode = `cek-pesanan:kode:${hashToken(kode)}`;
+  const kunciKode = `cek-pesanan:kode:${hashToken(kode)}:${konteks.ip ?? "tidak-diketahui"}`;
+  const kunciKodeSemua = `cek-pesanan:kode-semua:${hashToken(kode)}`;
   const jatahIp = await periksaJatah(db, kunciIp, BATAS_CEK_IP);
   if (!jatahIp.boleh) throw new GalatAturan(`Terlalu banyak percobaan. Coba lagi dalam ${tulisTunggu(jatahIp.cobaLagiDetik)}.`);
   const jatahKode = await periksaJatah(db, kunciKode, BATAS_CEK_KODE);
-  if (!jatahKode.boleh) throw new GalatAturan(`Terlalu banyak percobaan untuk kode ini. Coba lagi dalam ${tulisTunggu(jatahKode.cobaLagiDetik)}.`);
+  if (!jatahKode.boleh) throw new GalatAturan(`Terlalu banyak percobaan untuk kode ini dari jaringan Anda. Coba lagi dalam ${tulisTunggu(jatahKode.cobaLagiDetik)}.`);
+  const jatahSemua = await periksaJatah(db, kunciKodeSemua, BATAS_CEK_KODE_SEMUA);
+  if (!jatahSemua.boleh) throw new GalatAturan(`Terlalu banyak percobaan untuk kode ini. Coba lagi dalam ${tulisTunggu(jatahSemua.cobaLagiDetik)}.`);
   await catatPercobaan(db, kunciIp, BATAS_CEK_IP);
 
   const [p] = await db.select().from(pesanan).where(eq(pesanan.kodeBooking, kode));
@@ -357,6 +367,7 @@ export async function bukaPesananTamu(masukan: unknown, konteks: { ip: string | 
   if (!p || !cocok) {
     // Dihitung juga untuk kode yang tidak ada, supaya jawabannya tidak membedakan keduanya.
     await catatPercobaan(db, kunciKode, BATAS_CEK_KODE);
+    await catatPercobaan(db, kunciKodeSemua, BATAS_CEK_KODE_SEMUA);
     throw new GalatAturan(PESAN_CEK_SALAH, { kontak: [PESAN_CEK_SALAH] });
   }
   await hapusJatah(db, kunciKode);

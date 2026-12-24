@@ -23,6 +23,12 @@ export const SANDI_PENUMPANG_MIN = 8;
 
 const BATAS_EMAIL: AturanJatah = { maks: 5, jendelaDetik: 15 * 60 };
 const BATAS_IP: AturanJatah = { maks: 20, jendelaDetik: 15 * 60 };
+/**
+ * Batas gagal untuk satu email dari semua alamat sekaligus. Penumpang tidak punya langkah kedua,
+ * jadi tebakan dari banyak alamat tetap harus berhenti di suatu titik. Angkanya sepuluh kali
+ * batas per alamat, supaya satu orang iseng tidak bisa mengunci akun orang lain.
+ */
+const BATAS_EMAIL_SEMUA: AturanJatah = { maks: 50, jendelaDetik: 15 * 60 };
 const BATAS_DAFTAR_IP: AturanJatah = { maks: 10, jendelaDetik: 60 * 60 };
 const PESAN_SALAH = "Email atau kata sandi salah.";
 const DETIK_BUKTI = 60;
@@ -108,19 +114,24 @@ const skemaMasuk = z.object({
 export async function masukPenumpang(masukan: unknown, konteks: Konteks): Promise<{ bukti: string }> {
   const { email, sandi } = urai(skemaMasuk, masukan);
   const kunciIp = `masuk-penumpang:ip:${konteks.ip ?? "tidak-diketahui"}`;
-  const kunciEmail = `masuk-penumpang:email:${hashToken(email)}`;
+  // Per email dan per alamat: lima sandi salah dari satu jaringan tidak mengunci pemilik akun di jaringan lain.
+  const kunciEmail = `masuk-penumpang:email:${hashToken(email)}:${konteks.ip ?? "tidak-diketahui"}`;
+  const kunciEmailSemua = `masuk-penumpang:email-semua:${hashToken(email)}`;
 
   const jatahIp = await periksaJatah(db, kunciIp, BATAS_IP);
   if (!jatahIp.boleh) throw new GalatAturan(`Terlalu banyak percobaan masuk. Coba lagi dalam ${tulisTunggu(jatahIp.cobaLagiDetik)}.`);
   await catatPercobaan(db, kunciIp, BATAS_IP);
   // Berlaku sama untuk email terdaftar maupun tidak, supaya tidak membocorkan email mana yang ada.
   const jatahEmail = await periksaJatah(db, kunciEmail, BATAS_EMAIL);
-  if (!jatahEmail.boleh) throw new GalatAturan(`Terlalu banyak percobaan gagal untuk email ini. Coba lagi dalam ${tulisTunggu(jatahEmail.cobaLagiDetik)}.`);
+  if (!jatahEmail.boleh) throw new GalatAturan(`Terlalu banyak percobaan gagal untuk email ini dari jaringan Anda. Coba lagi dalam ${tulisTunggu(jatahEmail.cobaLagiDetik)}.`);
+  const jatahSemua = await periksaJatah(db, kunciEmailSemua, BATAS_EMAIL_SEMUA);
+  if (!jatahSemua.boleh) throw new GalatAturan(`Terlalu banyak percobaan gagal untuk email ini. Coba lagi dalam ${tulisTunggu(jatahSemua.cobaLagiDetik)}.`);
 
   const [akun] = await db.select().from(pengguna).where(eq(pengguna.email, email)).limit(1);
   const sandiBenar = await cocokSandi(sandi, akun?.kataSandiHash);
   if (!akun || !sandiBenar || akun.peran !== "penumpang") {
     await catatPercobaan(db, kunciEmail, BATAS_EMAIL);
+    await catatPercobaan(db, kunciEmailSemua, BATAS_EMAIL_SEMUA);
     throw new GalatAturan(PESAN_SALAH, { sandi: [PESAN_SALAH] });
   }
   if (!akun.aktif) throw new GalatAturan("Akun ini dinonaktifkan. Hubungi Horas Trans untuk mengaktifkannya lagi.");

@@ -414,15 +414,31 @@ describe("Aturan 9 dan 11: hanya pemilik yang bisa membuka pesanan", () => {
     expect(salahKontak.kolom).toEqual(salahKode.kolom);
   });
 
-  it("Aturan 9: percobaan dibatasi per kode booking: setelah 5 kali salah, kontak yang benar pun ditolak sementara", async () => {
+  it("Aturan 9: percobaan dibatasi per kode booking dari satu alamat: setelah 5 kali salah, kontak yang benar pun ditolak sementara dari alamat itu", async () => {
     const kontak = kontakUji();
     const p = await pesan(perjalananId, MDN, SDK, ["1A"], { kontak });
     for (let i = 0; i < 5; i++) {
-      // Alamat IP berganti-ganti: pembatas per kode tetap menghitung.
-      expect(((await galatDari(() => bukaPesananTamu({ kode: p.kode, kontak: `tebak${i}@tes.lokal` }, { ip: `10.1.0.${i}` }))) as GalatAturan).message).toContain("tidak cocok");
+      expect(((await galatDari(() => bukaPesananTamu({ kode: p.kode, kontak: `tebak${i}@tes.lokal` }, { ip: "10.1.0.1" }))) as GalatAturan).message).toContain("tidak cocok");
     }
-    const tertutup = (await galatDari(() => bukaPesananTamu({ kode: p.kode, kontak: kontak.email }, { ip: "10.1.0.99" }))) as GalatAturan;
+    const tertutup = (await galatDari(() => bukaPesananTamu({ kode: p.kode, kontak: kontak.email }, { ip: "10.1.0.1" }))) as GalatAturan;
     expect(tertutup.message).toContain("Terlalu banyak percobaan untuk kode ini");
+  });
+
+  it("Aturan 9: orang yang hanya tahu kode booking tidak bisa mengunci pemiliknya: sesudah 5 tebakan salah dari alamat lain, pemilik tetap bisa membuka", async () => {
+    const kontak = kontakUji();
+    const p = await pesan(perjalananId, MDN, SDK, ["1A"], { kontak });
+    for (let i = 0; i < 5; i++) await galatDari(() => bukaPesananTamu({ kode: p.kode, kontak: `tebak${i}@tes.lokal` }, { ip: "10.1.0.1" }));
+    expect((await bukaPesananTamu({ kode: p.kode, kontak: kontak.email }, { ip: "10.1.0.99" })).kode).toBe(p.kode);
+  });
+
+  it("Aturan 9: tebakan dari banyak alamat tetap berhenti: 50 kali salah untuk satu kode menutupnya sementara dari alamat mana pun", async () => {
+    const kontak = kontakUji();
+    const p = await pesan(perjalananId, MDN, SDK, ["1A"], { kontak });
+    for (let i = 0; i < 50; i++) {
+      expect(((await galatDari(() => bukaPesananTamu({ kode: p.kode, kontak: `tebak${i}@tes.lokal` }, { ip: `10.1.${1 + Math.floor(i / 200)}.${i + 1}` }))) as GalatAturan).message).toContain("tidak cocok");
+    }
+    const tertutup = (await galatDari(() => bukaPesananTamu({ kode: p.kode, kontak: kontak.email }, { ip: "10.1.9.99" }))) as GalatAturan;
+    expect(tertutup.message).toContain("Terlalu banyak percobaan untuk kode ini. Coba lagi");
   });
 
   it("Aturan 9: percobaan dibatasi per alamat IP: 10 percobaan dalam 15 menit", async () => {

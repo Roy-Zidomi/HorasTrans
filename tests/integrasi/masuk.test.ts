@@ -74,18 +74,35 @@ describe("Login staf langkah 1: email dan kata sandi", () => {
     expect(nonaktif.message).toMatch(/dinonaktifkan/);
   });
 
-  it("lima sandi salah menutup email itu sementara, termasuk untuk sandi yang benar", async () => {
+  it("lima sandi salah dari satu alamat menutup email itu untuk alamat tersebut, termasuk untuk sandi yang benar", async () => {
     await buatStaf();
     for (let i = 0; i < 5; i++) {
-      await galatDari(() => mulaiMasuk({ email: "rina@contoh.com", sandi: "salah-salah-salah" }, { ip: `198.51.100.${i}` }));
+      await galatDari(() => mulaiMasuk({ email: "rina@contoh.com", sandi: "salah-salah-salah" }, { ip: "198.51.100.1" }));
     }
 
-    const galat = (await galatDari(() => mulaiMasuk({ email: "rina@contoh.com", sandi: SANDI }, { ip: "198.51.100.99" }))) as GalatAturan;
+    const galat = (await galatDari(() => mulaiMasuk({ email: "rina@contoh.com", sandi: SANDI }, { ip: "198.51.100.1" }))) as GalatAturan;
 
     expect(galat.message).toMatch(/Terlalu banyak percobaan gagal untuk email ini/);
     const gagal = await db.select().from(logAudit).where(eq(logAudit.aksi, "masuk_gagal"));
     expect(gagal).toHaveLength(5);
-    expect(gagal[0]?.alamatIp).toBe("198.51.100.0");
+    expect(gagal[0]?.alamatIp).toBe("198.51.100.1");
+  });
+
+  it("orang luar tidak bisa mengunci staf: sesudah lima sandi salah dari alamat lain, pemilik akun tetap bisa masuk dari alamatnya", async () => {
+    await buatStaf();
+    for (let i = 0; i < 5; i++) {
+      await galatDari(() => mulaiMasuk({ email: "rina@contoh.com", sandi: "salah-salah-salah" }, { ip: "198.51.100.1" }));
+    }
+    // Penyerang yang berganti-ganti alamat juga tidak menutup pintu pemilik akun.
+    for (let i = 0; i < 12; i++) {
+      await galatDari(() => mulaiMasuk({ email: "rina@contoh.com", sandi: "salah-salah-salah" }, { ip: `198.51.100.${i + 10}` }));
+    }
+
+    const hasil = await mulaiMasuk({ email: "rina@contoh.com", sandi: SANDI }, IP);
+
+    expect(hasil.token).toBeTruthy();
+    // Setiap kegagalan tetap tercatat di log audit, lengkap dengan alamatnya.
+    expect(await db.select().from(logAudit).where(eq(logAudit.aksi, "masuk_gagal"))).toHaveLength(17);
   });
 
   it("satu alamat IP dibatasi dua puluh percobaan per jendela, apa pun emailnya", async () => {

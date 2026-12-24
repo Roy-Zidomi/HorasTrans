@@ -108,12 +108,23 @@ describe("P-04 masuk dengan email dan kata sandi", () => {
     expect(galat.message).toContain("dinonaktifkan");
   });
 
-  it("P-04 lima kali gagal mengunci email itu sementara, juga untuk sandi yang benar; email lain tidak terpengaruh", async () => {
+  it("P-04 lima kali gagal dari satu alamat mengunci email itu untuk alamat tersebut, juga untuk sandi yang benar; email lain tidak terpengaruh", async () => {
     await daftarPenumpang({ ...DATA, email: "lain@contoh.com" }, IP);
     for (let i = 0; i < 5; i++) await galatDari(() => masukPenumpang({ email: "rina@contoh.com", sandi: "salah-terus" }, IP));
     const galat = (await galatDari(() => masukPenumpang({ email: "rina@contoh.com", sandi: SANDI }, IP))) as GalatAturan;
     expect(galat.message).toContain("Terlalu banyak percobaan gagal");
     await masukPenumpang({ email: "lain@contoh.com", sandi: SANDI }, IP);
+  });
+
+  it("P-04 orang luar tidak bisa mengunci akun: lima sandi salah dari alamat lain tidak menghalangi pemiliknya", async () => {
+    for (let i = 0; i < 5; i++) await galatDari(() => masukPenumpang({ email: "rina@contoh.com", sandi: "salah-terus" }, { ip: "198.51.100.1" }));
+    expect((await masukPenumpang({ email: "rina@contoh.com", sandi: SANDI }, IP)).bukti).toBeTruthy();
+  });
+
+  it("P-04 tebakan dari banyak alamat tetap berhenti: 50 kali gagal untuk satu email menutupnya sementara dari alamat mana pun", async () => {
+    for (let i = 0; i < 50; i++) await galatDari(() => masukPenumpang({ email: "rina@contoh.com", sandi: "salah-terus" }, { ip: `198.51.100.${i + 1}` }));
+    const galat = (await galatDari(() => masukPenumpang({ email: "rina@contoh.com", sandi: SANDI }, { ip: "198.51.100.200" }))) as GalatAturan;
+    expect(galat.message).toContain("Terlalu banyak percobaan gagal untuk email ini. Coba lagi");
   });
 
   it("P-04 masuk yang berhasil menghapus hitungan gagal email itu", async () => {

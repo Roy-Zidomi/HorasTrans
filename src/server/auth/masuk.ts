@@ -70,7 +70,10 @@ const skemaMasuk = z.object({
 export async function mulaiMasuk(masukan: unknown, konteks: Konteks): Promise<{ token: string; tahap: Tahap }> {
   const { email, sandi } = urai(skemaMasuk, masukan);
   const kunciIp = `masuk:ip:${konteks.ip ?? "tidak-diketahui"}`;
-  const kunciEmail = `masuk:email:${hashToken(email)}`;
+  // Hitungan gagal dipegang per email DAN per alamat. Bila hanya per email, orang luar yang tahu
+  // email seorang staf bisa menguncinya kapan saja dengan lima sandi asal. Tebakan dari banyak
+  // alamat tetap terbentur langkah kedua (kode verifikasi) dan tercatat di log audit.
+  const kunciEmail = `masuk:email:${hashToken(email)}:${konteks.ip ?? "tidak-diketahui"}`;
 
   const jatahIp = await periksaJatah(db, kunciIp, BATAS_IP);
   if (!jatahIp.boleh) {
@@ -82,7 +85,7 @@ export async function mulaiMasuk(masukan: unknown, konteks: Konteks): Promise<{ 
   const jatahEmail = await periksaJatah(db, kunciEmail, BATAS_EMAIL);
   if (!jatahEmail.boleh) {
     throw new GalatAturan(
-      `Terlalu banyak percobaan gagal untuk email ini. Coba lagi dalam ${tulisTunggu(jatahEmail.cobaLagiDetik)}, atau minta admin mengatur ulang kata sandi.`,
+      `Terlalu banyak percobaan gagal untuk email ini dari jaringan Anda. Coba lagi dalam ${tulisTunggu(jatahEmail.cobaLagiDetik)}, atau minta admin mengatur ulang kata sandi.`,
     );
   }
 
