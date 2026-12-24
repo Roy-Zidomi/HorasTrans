@@ -107,6 +107,8 @@ function mutasi(): Record<string, Panggil> {
     "jadwal.rencanaHapusJadwal": (a) => jadwal.rencanaHapusJadwal(a, jadwalId),
     "jadwal.hapusJadwal": (a) => jadwal.hapusJadwal(a, jadwalId),
     "jadwal.aktifkanJadwal": (a) => jadwal.aktifkanJadwal(a, jadwalId),
+    // Tahap 4: memilih jadwal yang dijual di web.
+    "jadwal.aturJualWeb": (a) => jadwal.aturJualWeb(a, jadwalId, false),
     // Akun staf
     "akun.buatAkun": (a) => akun.buatAkun(a, { nama: "Staf Baru", email: "baru@tes.lokal", peran: "admin", kotaTugasId: null }),
     "akun.ubahAkun": (a) => akun.ubahAkun(a, { id: akunLoketId, peran: "admin", kotaTugasId: null, aktif: true }),
@@ -163,7 +165,7 @@ function baca(): Record<string, Panggil> {
   };
 }
 
-const AWALAN_TULIS = /^(buat|ubah|hapus|simpan|aktifkan|aturUlang|rencanaHapus|pratinjau)[A-Z]/;
+const AWALAN_TULIS = /^(buat|ubah|hapus|simpan|aktifkan|atur|rencanaHapus|pratinjau)[A-Z]/;
 const AWALAN_BACA = /^(daftar|ambil|pilihan|auditTerbaru)/;
 const MODUL = { kota, rute, armada, tarif, jadwal, perjalanan, akun, aturan, audit, ringkasan };
 

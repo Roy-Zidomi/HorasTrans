@@ -31,6 +31,8 @@ import { urai, z } from "../validasi";
 import { wajibAksesPesanan, type Pemesan } from "./akses";
 import { antrekanTiket } from "./pengiriman";
 import { jamBasisData, kunciPerjalanan, kursiBentrok, lepasKunciPerjalanan, muatRuas } from "./ruas";
+import { log } from "../log";
+import { laporkan } from "../pemantauan";
 
 type Sumber = "webhook" | "cek_status";
 
@@ -60,7 +62,7 @@ async function tutupDiam(bayar: Pick<Pembayaran, "penyedia" | "referensi">): Pro
     await gerbangBernama(bayar.penyedia)?.tutup(bayar.referensi);
   } catch (e) {
     // Gagal menutup tidak berbahaya: dana yang tetap masuk diproses sebagai dana terlambat atau bayar ganda.
-    console.warn(`[pembayaran] gagal menutup transaksi ${bayar.referensi} di gateway:`, e instanceof Error ? e.message : e);
+    log.waspada("gateway.gagal_menutup", "transaksi tidak bisa ditutup di gateway", { referensi: bayar.referensi, penyedia: bayar.penyedia }, e);
   }
 }
 
@@ -144,7 +146,8 @@ export async function mulaiPembayaran(pemesan: Pemesan, kode: unknown, masukan: 
     });
     await db.update(pembayaran).set({ idTransaksiGateway: dibuat.idTransaksiGateway, instruksi: dibuat.instruksi }).where(eq(pembayaran.id, baris.id));
   } catch (e) {
-    console.error(`[pembayaran] gateway ${gerbang.nama} gagal membuat transaksi ${baris.referensi}:`, e);
+    log.galat("gateway.gagal_membuat", "gateway gagal membuat transaksi", { referensi: baris.referensi, penyedia: gerbang.nama }, e);
+    await laporkan({ jenis: "gateway_gagal", kunci: gerbang.nama, ringkasan: `Gateway ${gerbang.nama} gagal membuat transaksi pembayaran. Penumpang diminta mencoba lagi.`, data: { penyedia: gerbang.nama, referensi: baris.referensi } });
     await db
       .update(pembayaran)
       .set({ status: "gagal" })
@@ -440,6 +443,13 @@ export async function terimaNotifikasi(penyedia: string, badanMentah: string, he
     // Notifikasi palsu dihitung per hari, bukan disimpan satu per satu, supaya tabel tidak bisa dibanjiri.
     const hari = new Date().toISOString().slice(0, 10);
     await catatNotifikasi({ penyedia, sidik: `ditolak:${hari}`, referensi: null, sah: false, statusGateway: null, hasil: "ditolak", keterangan: e.message });
+    // Bisa berarti percobaan pemalsuan, bisa juga kunci tanda tangan yang salah dipasang: keduanya perlu dilihat orang.
+    await laporkan({
+      jenis: "webhook_ditolak",
+      kunci: `${penyedia}:${hari}`,
+      ringkasan: `Notifikasi pembayaran dari ${penyedia} ditolak karena tanda tangannya tidak cocok. Bila terjadi pada pembayaran sungguhan, periksa kunci tanda tangan gateway.`,
+      data: { penyedia, tanggal: hari },
+    });
     return { kode: 401, hasil: "ditolak" };
   }
 
@@ -451,7 +461,13 @@ export async function terimaNotifikasi(penyedia: string, badanMentah: string, he
     await catatNotifikasi({ ...dasar, hasil, keterangan: "keterangan" in h ? h.keterangan : h.hasil });
     return { kode: 200, hasil: h.hasil, pesananTerbit: h.hasil === "terbit" ? h.pesananId : undefined };
   } catch (e) {
-    console.error(`[webhook] gagal memproses notifikasi ${penyedia} ${kabar.referensi}:`, e);
+    log.galat("webhook.gagal_diproses", "gagal memproses notifikasi pembayaran", { penyedia, referensi: dasar.referensi }, e);
+    await laporkan({
+      jenis: "webhook_gagal",
+      kunci: penyedia,
+      ringkasan: `Notifikasi pembayaran dari ${penyedia} gagal diproses; gateway diminta mengirim ulang, dan cek status berkala akan menyusul.`,
+      data: { penyedia, referensi: dasar.referensi },
+    });
     await catatNotifikasi({ ...dasar, hasil: "galat", keterangan: e instanceof Error ? e.message.slice(0, 300) : "galat" }).catch(() => {});
     return { kode: 503, hasil: "galat" };
   }
@@ -511,7 +527,7 @@ export async function periksaPembayaran(pemesan: Pemesan, kode: unknown): Promis
       // Dana sudah ditemukan: percobaan lain tidak perlu ditanyakan sekarang.
       if (hasil?.hasil === "terbit" || hasil?.hasil === "refund" || hasil?.hasil === "sudah_lunas") break;
     } catch (e) {
-      console.warn(`[pembayaran] cek status ${bayar.referensi} gagal:`, e instanceof Error ? e.message : e);
+      log.waspada("gateway.tidak_menjawab", "cek status pembayaran ke gateway gagal", { referensi: bayar.referensi, penyedia: bayar.penyedia }, e);
     }
   }
   const [kini] = await db.select({ status: pesanan.status }).from(pesanan).where(eq(pesanan.id, p.id));
@@ -554,7 +570,7 @@ export async function lepasKunciKedaluwarsa(opsi: { sekarang?: Date; maks?: numb
       } catch (e) {
         // Gateway tidak menjawab: beri tenggang sebelum kursi dilepas juga.
         if (sekarang.getTime() - p.batasBayarPada.getTime() < MENIT_TENGGANG_GATEWAY * 60_000) {
-          console.warn(`[lepas-kunci] gateway tidak menjawab untuk ${bayar.referensi}; pelepasan ditunda:`, e instanceof Error ? e.message : e);
+          log.waspada("gateway.tidak_menjawab", "gateway tidak menjawab; pelepasan kursi ditunda", { referensi: bayar.referensi, penyedia: bayar.penyedia }, e);
           hasil.ditunda++;
           continue;
         }
@@ -605,7 +621,7 @@ export async function cekPembayaranTertunda(opsi: { sekarang?: Date; maks?: numb
       if (h?.hasil === "refund") hasil.refund++;
     } catch (e) {
       hasil.gagal++;
-      console.warn(`[cek-pembayaran] ${bayar.referensi}:`, e instanceof Error ? e.message : e);
+      log.waspada("gateway.tidak_menjawab", "cek ulang pembayaran ke gateway gagal", { referensi: bayar.referensi, penyedia: bayar.penyedia }, e);
     }
   }
   return hasil;

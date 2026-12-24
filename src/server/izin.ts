@@ -30,6 +30,10 @@ export const IZIN = {
   "aturan:ubah": ["admin"],
   /** Melihat log audit. */
   "audit:lihat": ["admin"],
+  /** Tahap 4: melihat peringatan, detak worker, dan antrean pesan. */
+  "pemantauan:lihat": ["admin"],
+  /** Tahap 4: menandai peringatan sudah ditangani. */
+  "pemantauan:kelola": ["admin"],
   /** O-03: menjual tiket tunai di loket dan mencetaknya. Admin menambah pesanan lewat layar yang sama (PRD "Panel admin"). */
   "loket:jual": ["loket", "admin"],
   /** O-04: membuka manifes. Kru: hanya perjalanan yang ditugaskan kepadanya. */

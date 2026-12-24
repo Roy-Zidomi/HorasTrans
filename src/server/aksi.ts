@@ -6,6 +6,8 @@ import type { Aktor } from "./izin";
 import type { Pemesan } from "./layanan/akses";
 import { pemesanAksi } from "./pemesan";
 import { ambilAktor } from "./sesi";
+import { log } from "./log";
+import { laporkan } from "./pemantauan";
 
 /**
  * Pembungkus semua server action.
@@ -54,6 +56,8 @@ export function jawabGalat(e: unknown): GagalAksi {
   if (pg?.constraint_name === "pengguna_admin_terakhir") {
     return { ok: false, kode: "ATURAN", pesan: "Admin aktif terakhir tidak bisa dihapus, dinonaktifkan, atau diubah perannya." };
   }
-  console.error("[aksi] galat tak terduga:", e);
+  log.galat("aksi.galat", "galat tak terduga di server action", {}, e);
+  const inti = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  void laporkan({ jenis: "galat_server", kunci: `aksi:${inti.slice(0, 120)}`, ringkasan: `Sebuah aksi gagal karena galat server: ${inti.slice(0, 200)}` });
   return { ok: false, kode: "GALAT", pesan: "Terjadi gangguan di server. Coba lagi; bila masih gagal, hubungi pengembang." };
 }

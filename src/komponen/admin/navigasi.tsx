@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   Armchair,
   Banknote,
   Bus,
@@ -60,6 +61,7 @@ const MENU: Kelompok[] = [
       { href: "/admin/akun", label: "Akun staf", ikon: Users },
       { href: "/admin/aturan", label: "Aturan layanan", ikon: SlidersHorizontal },
       { href: "/admin/audit", label: "Log audit", ikon: ScrollText },
+      { href: "/admin/pemantauan", label: "Pemantauan", ikon: Activity },
     ],
   },
 ];

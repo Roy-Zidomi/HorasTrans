@@ -11,6 +11,13 @@
  * - cek ulang pembayaran yang notifikasinya mungkin tidak sampai, termasuk dana terlambat (Aturan 5);
  * - mengirim e-tiket yang masih antre dan mengulang yang gagal sementara (Aturan 8).
  *
+ * Tahap 4:
+ * - mengantrekan pengingat keberangkatan 24 jam dan 3 jam sebelum berangkat (P-10);
+ * - meneruskan peringatan ke saluran jaga, memeriksa arsip cadangan basis data, dan mencatat
+ *   detak tiap tugas supaya worker yang mati atau macet ketahuan (/api/sehat/worker).
+ *
+ * Log berupa satu baris JSON per kejadian, tanpa data pribadi (src/server/log.ts).
+ *
  * Web tidak bergantung pada worker untuk benar: kunci kedaluwarsa juga dilepas di transaksi
  * pemesanan, dan e-tiket dikirim langsung setelah pembayaran terkonfirmasi. Worker menangani
  * yang tertinggal ketika tidak ada permintaan web yang memicunya.
@@ -22,8 +29,12 @@ import { sql } from "drizzle-orm";
 import { db, tutupKoneksi } from "@/db/klien";
 import { bersihkanTantangan } from "@/server/auth/masuk";
 import { cekPembayaranTertunda, lepasKunciKedaluwarsa } from "@/server/layanan/pembayaran";
-import { prosesAntrean } from "@/server/layanan/pengiriman";
+import { antrekanPengingat, prosesAntrean } from "@/server/layanan/pengiriman";
 import { perpanjangSemuaJadwal } from "@/server/layanan/perjalanan";
+import { aturSumberLog, log } from "@/server/log";
+import { catatDetak, laporkan, periksaArsipWal, rapikanDetak, teruskanPeringatan } from "@/server/pemantauan";
+
+aturSumberLog("worker");
 
 /** `jalankan` mengembalikan ringkasan untuk dicatat, atau null bila tidak ada yang dikerjakan. */
 type Tugas = { nama: string; tiapDetik: number; jalankan: () => Promise<string | null> };
@@ -50,6 +61,9 @@ const TUGAS: Tugas[] = [
     tiapDetik: 60,
     async jalankan() {
       const h = await cekPembayaranTertunda();
+      if (h.gagal > 0) {
+        await laporkan({ jenis: "gateway_gagal", kunci: "cek-pembayaran", ringkasan: `Gateway pembayaran tidak menjawab ${h.gagal} cek status. Pembayaran yang sudah masuk belum bisa dipastikan; worker mencoba lagi.`, data: { gagal: h.gagal } });
+      }
       if (h.diperiksa + h.gagal === 0) return null;
       return `${h.diperiksa} pembayaran ditanyakan ke gateway, ${h.terbit} tiket terbit, ${h.refund} ditandai refund, ${h.gagal} gagal ditanyakan${await kirimYangBaruTerbit(h.terbit)}`;
     },
@@ -68,8 +82,44 @@ const TUGAS: Tugas[] = [
     tiapDetik: 60 * 60,
     async jalankan() {
       const hasil = await perpanjangSemuaJadwal();
-      for (const g of hasil.gagal) console.error(`[worker] jadwal ${g.id} gagal diperpanjang: ${g.pesan}`);
+      for (const g of hasil.gagal) {
+        await laporkan({ jenis: "worker_gagal", kunci: `perpanjang-perjalanan:jadwal-${g.id}`, ringkasan: `Perjalanan baru untuk jadwal ${g.id} gagal dibuat: ${g.pesan}`, data: { jadwalId: g.id } });
+      }
       return `${hasil.jadwal} jadwal aktif, ${hasil.dibuat} perjalanan baru, ${hasil.gagal.length} gagal`;
+    },
+  },
+  {
+    nama: "pengingat",
+    tiapDetik: 5 * 60,
+    async jalankan() {
+      const h = await antrekanPengingat();
+      if (h.pengingat_24 + h.pengingat_3 === 0) return null;
+      const kirim = await prosesAntrean();
+      return `${h.pengingat_24} pengingat 24 jam dan ${h.pengingat_3} pengingat 3 jam diantrekan; ${kirim.terkirim} pesan terkirim, ${kirim.gagal} gagal, ${kirim.ditunda} dicoba lagi nanti`;
+    },
+  },
+  {
+    nama: "teruskan-peringatan",
+    tiapDetik: 60,
+    async jalankan() {
+      const h = await teruskanPeringatan();
+      if (h.diteruskan + h.gagal === 0) return null;
+      return `${h.diteruskan} peringatan diteruskan ke saluran jaga, ${h.gagal} gagal diteruskan`;
+    },
+  },
+  {
+    nama: "periksa-arsip",
+    tiapDetik: 5 * 60,
+    async jalankan() {
+      const a = await periksaArsipWal();
+      if (!a || !a.gagal) return null;
+      await laporkan({
+        jenis: "arsip_wal_gagal",
+        kunci: "arsip",
+        ringkasan: `Arsip WAL basis data tidak berjalan. Arsip terakhir: ${a.terakhirArsipPada?.toISOString() ?? "belum pernah"}. Selama ini berlangsung, batas kehilangan data 15 menit tidak terjamin.`,
+        data: { terakhirArsip: a.terakhirArsipPada?.toISOString() ?? null, terakhirGagal: a.terakhirGagalPada?.toISOString() ?? null },
+      });
+      return "arsip WAL gagal atau terlambat; peringatan dicatat";
     },
   },
   {
@@ -83,8 +133,8 @@ const TUGAS: Tugas[] = [
   },
 ];
 
-function catat(pesan: string): void {
-  console.log(`[worker] ${new Date().toISOString()} ${pesan}`);
+function catat(pesan: string, data: Record<string, unknown> = {}): void {
+  log.info("worker", pesan, data);
 }
 
 function tulisJeda(detik: number): string {
@@ -93,20 +143,27 @@ function tulisJeda(detik: number): string {
 
 async function jalankan(tugas: Tugas, catatYangKosong = false): Promise<void> {
   const mulai = performance.now();
+  const lama = () => Math.round(performance.now() - mulai);
   try {
     const hasil = await tugas.jalankan();
     // Tugas yang sering jalan dan tidak menemukan apa-apa tidak dicatat, supaya log tetap terbaca.
-    if (hasil !== null || catatYangKosong) catat(`${tugas.nama}: ${hasil ?? "tidak ada yang perlu dikerjakan"} (${Math.round(performance.now() - mulai)} ms)`);
+    if (hasil !== null || catatYangKosong) log.info("worker.tugas", `${tugas.nama}: ${hasil ?? "tidak ada yang perlu dikerjakan"}`, { tugas: tugas.nama, lamaMs: lama() });
+    await catatDetak({ tugas: tugas.nama, tiapDetik: tugas.tiapDetik, berhasil: true, lamaMs: lama() });
   } catch (e) {
     // Satu tugas gagal tidak menghentikan worker; dicoba lagi pada putaran berikutnya.
-    console.error(`[worker] ${tugas.nama} gagal:`, e);
+    const inti = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    log.galat("worker.tugas_gagal", `tugas ${tugas.nama} gagal`, { tugas: tugas.nama, lamaMs: lama() }, e);
+    await catatDetak({ tugas: tugas.nama, tiapDetik: tugas.tiapDetik, berhasil: false, lamaMs: lama(), galat: inti });
+    await laporkan({ jenis: "worker_gagal", kunci: tugas.nama, ringkasan: `Tugas worker ${tugas.nama} gagal: ${inti.slice(0, 200)}`, data: { tugas: tugas.nama } });
   }
 }
 
 if (!process.env.DATABASE_URL) {
-  console.error("DATABASE_URL belum diisi. Jalankan `npm run siapkan` atau salin .env.example ke .env.");
+  log.galat("worker.konfigurasi", "DATABASE_URL belum diisi. Jalankan `npm run siapkan` atau salin .env.example ke .env.");
   process.exit(1);
 }
+
+await rapikanDetak(TUGAS.map((t) => t.nama));
 
 if (process.argv.includes("--sekali")) {
   for (const tugas of TUGAS) await jalankan(tugas, true);

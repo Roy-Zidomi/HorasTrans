@@ -1,6 +1,8 @@
 import { after } from "next/server";
 import { terimaNotifikasi } from "@/server/layanan/pembayaran";
 import { prosesAntrean } from "@/server/layanan/pengiriman";
+import { log } from "@/server/log";
+import { laporkan } from "@/server/pemantauan";
 
 /** Notifikasi gateway hanya beberapa ratus byte; badan yang lebih besar dari ini pasti bukan notifikasi. */
 const MAKS_BYTE = 64 * 1024;
@@ -42,11 +44,13 @@ export async function POST(permintaan: Request, ctx: RouteContext<"/api/webhook/
   try {
     jawab = await terimaNotifikasi(penyedia, badan, permintaan.headers);
   } catch (e) {
-    console.error(`[webhook] galat tak terduga dari ${penyedia}:`, e);
+    const nama = penyedia.slice(0, 30);
+    log.galat("webhook.galat", "galat tak terduga saat menerima notifikasi pembayaran", { penyedia: nama }, e);
+    await laporkan({ jenis: "webhook_gagal", kunci: nama, ringkasan: `Notifikasi pembayaran dari ${nama} tidak bisa diterima karena galat server. Gateway diminta mengirim ulang.`, data: { penyedia: nama } });
     return Response.json({ hasil: "galat" }, { status: 503 });
   }
   // E-tiket dikirim setelah gateway menerima jawaban; worker mengulang bila proses ini terputus.
   const terbit = jawab.pesananTerbit;
-  if (terbit) after(() => prosesAntrean({ pesananId: terbit }).catch((e: unknown) => console.error("[webhook] gagal mengirim e-tiket:", e)));
+  if (terbit) after(() => prosesAntrean({ pesananId: terbit }).catch((e: unknown) => log.galat("pengiriman.gagal_diproses", "gagal mengirim e-tiket setelah webhook", { pesananId: terbit }, e)));
   return Response.json({ hasil: jawab.hasil }, { status: jawab.kode, headers: { "Cache-Control": "no-store" } });
 }

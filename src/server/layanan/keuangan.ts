@@ -41,6 +41,7 @@ import { wajibIzin } from "../izin";
 import { teksOpsional, urai, z } from "../validasi";
 import type { AktorMungkin } from "./bersama";
 import { antrekanKabar, prosesAntrean } from "./pengiriman";
+import { log } from "../log";
 
 const HARI_MS = 86_400_000;
 type Opsi = { sekarang?: Date };
@@ -272,7 +273,7 @@ export async function selesaikanRefund(aktor: AktorMungkin, masukan: unknown, op
   try {
     await prosesAntrean({ pesananId: hasil.pesananId, sekarang: opsi.sekarang });
   } catch (e) {
-    console.warn("[keuangan] pemberitahuan refund belum terkirim; worker akan mencobanya lagi:", e instanceof Error ? e.message : e);
+    log.waspada("pengiriman.ditunda", "pemberitahuan refund belum terkirim; worker akan mencobanya lagi", { pesananId: hasil.pesananId }, e);
   }
   return { pesan: hasil.pesan };
 }

@@ -5,7 +5,7 @@
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db, sebagaiGalatPg } from "@/db/klien";
-import { notifikasiPembayaran, pembayaran, pengiriman, peristiwaPesanan, perjalanan, pesanan, refund, tiket } from "@/db/skema";
+import { notifikasiPembayaran, pembayaran, pengiriman, peringatan, peristiwaPesanan, perjalanan, pesanan, refund, tiket } from "@/db/skema";
 import { GalatAturan } from "@/lib/galat";
 import { tambahMenit, wibKeUtc } from "@/lib/waktu";
 import { pasangAdapter } from "@/server/adapter";
@@ -91,8 +91,9 @@ describe("P-06 dan Aturan 3: tiket hanya terbit setelah pembayaran terkonfirmasi
       expect(jawab).toEqual({ kode: 401, hasil: "ditolak" });
     }
     const sesudah = await potret();
-    // Satu-satunya yang bertambah adalah catatan penolakannya.
-    expect({ ...sesudah, notifikasi_pembayaran: "" }).toEqual({ ...sebelum, notifikasi_pembayaran: "" });
+    // Yang bertambah hanya catatan penolakannya dan, sejak Tahap 4, satu peringatan untuk orang yang berjaga.
+    expect({ ...sesudah, notifikasi_pembayaran: "", peringatan: "" }).toEqual({ ...sebelum, notifikasi_pembayaran: "", peringatan: "" });
+    expect(await db.select().from(peringatan)).toMatchObject([{ jenis: "webhook_ditolak", jumlah: 3, status: "baru" }]);
     expect((await pesananDari(p.kode)).status).toBe("menunggu_bayar");
     expect(await db.select().from(notifikasiPembayaran)).toMatchObject([{ tandaTanganSah: false, hasil: "ditolak", jumlahTerima: 3, referensi: null }]);
   });

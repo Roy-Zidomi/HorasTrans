@@ -260,7 +260,7 @@ const TABEL_POTRET = [
   "kota", "titik_naik", "rute", "rute_kota", "kelas", "denah_kursi", "kursi", "bus", "jadwal", "jadwal_bus",
   "perjalanan", "perjalanan_kota", "tiket", "tarif", "aturan_layanan", "masa_jual_khusus", "pengguna", "kode_pemulihan", "log_audit",
   "pesanan", "peristiwa_pesanan", "pembayaran", "notifikasi_pembayaran", "refund", "pengiriman", "akun_oauth",
-  "pindai", "penugasan_kru", "setoran_kas", "rekonsiliasi_harian",
+  "pindai", "penugasan_kru", "setoran_kas", "rekonsiliasi_harian", "peringatan",
 ] as const;
 
 /** Sidik isi semua tabel. Dua potret yang sama berarti tidak ada satu baris pun yang berubah. */

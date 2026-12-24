@@ -23,6 +23,7 @@ export const ENTITAS_AUDIT = [
   "refund",
   "setoran_kas",
   "rekonsiliasi",
+  "peringatan",
 ] as const;
 export type EntitasAudit = (typeof ENTITAS_AUDIT)[number];
 
@@ -56,6 +57,7 @@ export const LABEL_ENTITAS: Record<EntitasAudit, string> = {
   refund: "Refund",
   setoran_kas: "Setoran kas",
   rekonsiliasi: "Rekonsiliasi",
+  peringatan: "Peringatan",
 };
 
 export type EntriAudit = {

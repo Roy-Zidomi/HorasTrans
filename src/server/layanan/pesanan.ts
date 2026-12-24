@@ -28,6 +28,7 @@ import { kodeBookingBaru, siapkanPenjualan } from "./jual";
 import { muatRincian, type RincianPesanan } from "./rincian";
 import { aturanJual, jamBasisData, kunciPemesan, kunciPerjalanan, kursiBentrok, kursiDipegang, lepasKunciPerjalanan, muatRuas } from "./ruas";
 import { tautanCocok, uraiTautan } from "../tiket/tautan";
+import { log } from "../log";
 
 // ---------------------------------------------------------------------------
 // Membuat pesanan
@@ -534,7 +535,7 @@ export async function batalkanPesanan(pemesan: Pemesan, kode: unknown, masukan: 
         }
       } catch (e) {
         if (e instanceof GalatAplikasi) throw e;
-        console.warn(`[pesanan] gagal menutup ${berjalan.referensi} di gateway sebelum batal:`, e instanceof Error ? e.message : e);
+        log.waspada("gateway.gagal_menutup", "transaksi tidak bisa ditutup di gateway sebelum pesanan dibatalkan", { referensi: berjalan.referensi, penyedia: berjalan.penyedia }, e);
       }
     }
   }

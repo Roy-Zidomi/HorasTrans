@@ -31,6 +31,7 @@ import { cariPerjalanan, pilihanPencarian, rincianRuas, type HasilCari, type Kot
 import { prosesAntrean } from "./pengiriman";
 import { muatRincian, type RincianPesanan } from "./rincian";
 import { jamBasisData, kunciPerjalanan, kursiBentrok, lepasKunciPerjalanan } from "./ruas";
+import { log } from "../log";
 
 // ---------------------------------------------------------------------------
 // Mencari keberangkatan dan kursi
@@ -243,7 +244,7 @@ export async function jualDiLoket(aktor: AktorMungkin, masukan: unknown, opsi: {
     const [p] = await db.select({ id: pesanan.id }).from(pesanan).where(eq(pesanan.kodeBooking, hasil.kode));
     if (p) await prosesAntrean({ pesananId: p.id });
   } catch (e) {
-    console.warn(`[loket] e-tiket ${hasil.kode} belum terkirim; worker akan mencobanya lagi:`, e instanceof Error ? e.message : e);
+    log.waspada("pengiriman.ditunda", "e-tiket loket belum terkirim; worker akan mencobanya lagi", { kode: hasil.kode }, e);
   }
   return hasil;
 }

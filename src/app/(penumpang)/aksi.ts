@@ -9,6 +9,7 @@ import { periksaPembayaran, mulaiPembayaran } from "@/server/layanan/pembayaran"
 import { kirimUlangTiket, prosesAntrean, type HasilKirimUlang } from "@/server/layanan/pengiriman";
 import { batalkanPesanan, buatPesanan, bukaPesananTamu, type HasilBatal } from "@/server/layanan/pesanan";
 import { beriAkses } from "@/server/pemesan";
+import { log } from "@/server/log";
 
 /**
  * Server action alur penumpang. Semuanya lewat `jalankanAksiPemesan`, yang memuat pemesan dari
@@ -17,7 +18,7 @@ import { beriAkses } from "@/server/pemesan";
 
 /** E-tiket dikirim setelah jawaban terkirim ke peramban; worker mengulang bila proses ini terputus. */
 function kirimTiketSetelahIni(pesananId: string): void {
-  after(() => prosesAntrean({ pesananId }).catch((e: unknown) => console.error("[aksi] gagal mengirim e-tiket:", e)));
+  after(() => prosesAntrean({ pesananId }).catch((e: unknown) => log.galat("pengiriman.gagal_diproses", "gagal mengirim e-tiket setelah pembayaran", { pesananId }, e)));
 }
 
 /**

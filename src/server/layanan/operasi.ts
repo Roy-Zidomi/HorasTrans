@@ -47,6 +47,7 @@ import type { AktorMungkin } from "./bersama";
 import { pembayaranPokok, tutupPercobaanBayar } from "./pembayaran";
 import { antrekanKabar, prosesAntrean } from "./pengiriman";
 import { jamBasisData, kunciPerjalanan, kursiBentrok, lepasKunciPerjalanan } from "./ruas";
+import { log } from "../log";
 
 type Opsi = { sekarang?: Date };
 type Tertutup = Pick<Pembayaran, "penyedia" | "referensi">;
@@ -380,7 +381,7 @@ async function sesudahSimpan(tutup: Tertutup[], opsi: Opsi): Promise<void> {
     await tutupPercobaanBayar(tutup);
     await prosesAntrean({ sekarang: opsi.sekarang, maks: 200 });
   } catch (e) {
-    console.warn("[operasi] pemberitahuan belum terkirim; worker akan mencobanya lagi:", e instanceof Error ? e.message : e);
+    log.waspada("pengiriman.ditunda", "pemberitahuan perubahan perjalanan belum terkirim; worker akan mencobanya lagi", {}, e);
   }
 }
 

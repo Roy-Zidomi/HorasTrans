@@ -1,7 +1,7 @@
 /** Ringkasan panel admin: angka pokok, keberangkatan berikutnya, dan hal yang perlu perhatian. */
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/klien";
-import { bus, jadwal, jadwalBus, kota, pengguna, rute, type LogAudit } from "@/db/skema";
+import { bus, jadwal, jadwalBus, kota, pengguna, peringatan, rute, type LogAudit } from "@/db/skema";
 import { rentang } from "@/lib/rentang";
 import { formatTanggal, hariIniWib, tambahHari } from "@/lib/waktu";
 import { wajibIzin } from "../izin";
@@ -81,6 +81,12 @@ export async function ambilRingkasan(aktor: AktorMungkin): Promise<Ringkasan> {
   `);
   for (const k of tanpaTitik) {
     perhatian.push({ pesan: `${k.nama} ada di rute aktif tetapi tidak punya titik naik yang dipakai`, href: `/admin/kota/${k.id}`, tautan: "Tambah titik naik" });
+  }
+
+  // Tahap 4: webhook, pengiriman tiket, atau worker yang gagal dan belum dilihat orang.
+  const peringatanTerbuka = await db.$count(peringatan, eq(peringatan.status, "baru"));
+  if (peringatanTerbuka > 0) {
+    perhatian.unshift({ pesan: `${peringatanTerbuka} peringatan sistem belum ditangani`, href: "/admin/pemantauan", tautan: "Buka pemantauan" });
   }
 
   if (adminAktif === 1) {
