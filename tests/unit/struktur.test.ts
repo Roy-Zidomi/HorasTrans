@@ -32,15 +32,46 @@ describe("O-08 struktur: tidak ada jalan pintas di sekitar pemeriksaan izin", ()
     expect(tanpaPenjaga).toEqual([]);
   });
 
+  it("O-03 O-04 O-07 setiap halaman loket, kru, dan keuangan memanggil penjaga izin dengan izin areanya", () => {
+    const IZIN_AREA: Record<string, RegExp> = {
+      loket: /wajibHalaman\("loket:jual"/,
+      kru: /wajibHalaman\("(manifes:lihat|tiket:pindai)"/,
+      keuangan: /wajibHalaman\("keuangan:kelola"/,
+    };
+    const halaman = semua.filter((f) => /app[\\/](loket|kru|keuangan)[\\/](.*[\\/])?page\.tsx$/.test(f));
+    expect(halaman.length).toBeGreaterThanOrEqual(10);
+    const tanpaPenjaga = halaman.filter((f) => !IZIN_AREA[relatif(f).split("/")[1]!]!.test(readFileSync(f, "utf8"))).map(relatif);
+    expect(tanpaPenjaga).toEqual([]);
+
+    // Halaman pindai memakai izin pindai, bukan sekadar izin melihat manifes.
+    expect(readFileSync(path.join(AKAR, "app/kru/perjalanan/[id]/pindai/page.tsx"), "utf8")).toMatch(/wajibHalaman\("tiket:pindai"/);
+    // Halaman operasional perjalanan memakai izin kelola, bukan sekadar izin melihat data master.
+    expect(readFileSync(path.join(AKAR, "app/admin/perjalanan/[id]/page.tsx"), "utf8")).toMatch(/wajibHalaman\("perjalanan:kelola"/);
+  });
+
+  it("O-04 route handler di area staf memuat aktor dari sesi dan menyerahkannya ke layanan", () => {
+    const rute = semua.filter((f) => /app[\\/](admin|loket|kru|keuangan)[\\/].*route\.ts$/.test(f));
+    expect(rute.length).toBeGreaterThanOrEqual(1);
+    const pelanggar = rute.filter((f) => !/\w+\(await ambilAktor\(\), /.test(readFileSync(f, "utf8"))).map(relatif);
+    expect(pelanggar).toEqual([]);
+  });
+
+  it("kerangka area staf tidak dijadikan tempat pemeriksaan izin", () => {
+    for (const berkasLayout of ["app/loket/layout.tsx", "app/kru/layout.tsx", "app/keuangan/layout.tsx", "komponen/staf/kerangka.tsx"]) {
+      expect(readFileSync(path.join(AKAR, berkasLayout), "utf8"), berkasLayout).not.toMatch(/wajibHalaman\(/);
+    }
+  });
+
   it("layout panel admin tidak dijadikan satu-satunya tempat pemeriksaan izin", () => {
     // Layout tidak dijalankan ulang saat berpindah halaman, jadi tidak boleh ada yang bergantung padanya.
     const layout = readFileSync(path.join(AKAR, "app/admin/layout.tsx"), "utf8");
     expect(layout).not.toMatch(/wajibHalaman\(/);
   });
 
-  it("setiap server action panel admin lewat pembungkus jalankanAksi", () => {
-    const aksi = semua.filter((f) => /app[\\/]admin[\\/].*aksi\.ts$/.test(f));
-    expect(aksi.length).toBeGreaterThanOrEqual(9);
+  it("setiap server action panel admin, loket, kru, dan keuangan lewat pembungkus jalankanAksi", () => {
+    const aksi = semua.filter((f) => /app[\\/](admin|loket|kru|keuangan)[\\/].*aksi\.ts$/.test(f));
+    expect(aksi.length).toBeGreaterThanOrEqual(13);
+    for (const area of ["admin", "loket", "kru", "keuangan"]) expect(aksi.some((f) => relatif(f).startsWith(`app/${area}/`)), area).toBe(true);
 
     for (const f of aksi) {
       const isi = readFileSync(f, "utf8");
@@ -83,6 +114,18 @@ describe("O-08 struktur: tidak ada jalan pintas di sekitar pemeriksaan izin", ()
       }
     }
     expect(tanpaIzin).toEqual([]);
+  });
+
+  it("setiap modul layanan yang menerima aktor ikut dalam tes hak akses per peran", () => {
+    const folderTes = path.resolve(import.meta.dirname, "../integrasi");
+    const tesHakAkses = readdirSync(folderTes)
+      .filter((nama) => /^hak-akses.*\.test\.ts$/.test(nama))
+      .map((nama) => readFileSync(path.join(folderTes, nama), "utf8"))
+      .join("\n");
+    const layanan = semua.filter((f) => /server[\\/]layanan[\\/]\w+\.ts$/.test(f) && /\baktor: AktorMungkin\b/.test(readFileSync(f, "utf8")));
+    expect(layanan.length).toBeGreaterThanOrEqual(14);
+    const belumDiuji = layanan.map((f) => path.basename(f, ".ts")).filter((nama) => !new RegExp(`import \\* as \\w+ from "@/server/layanan/${nama}";`).test(tesHakAkses));
+    expect(belumDiuji).toEqual([]);
   });
 
   it("modul yang dipakai klien tidak memuat rahasia server", () => {
@@ -138,12 +181,14 @@ describe("Aturan 3, 9, dan 11 struktur: pesanan hanya dibuka pemiliknya, tiket h
     expect(tanpaPeriksa).toEqual([]);
   });
 
-  it("Aturan 3: status tiket terjual hanya ditulis layanan pembayaran, dan pintunya tidak bisa dipanggil dari halaman", () => {
+  it("Aturan 3 dan O-03: status tiket terjual hanya ditulis layanan pembayaran, dan pintunya tidak bisa dipanggil dari halaman", () => {
     const baca = (f: string) => readFileSync(f, "utf8");
     // Satu-satunya tempat tiket menjadi terjual.
     expect(semua.filter((f) => /status: "terjual"/.test(baca(f))).map(relatif)).toEqual(["server/layanan/pembayaran.ts"]);
     // Satu-satunya pintu ke sana, dan hanya layanan yang memanggilnya: webhook bertanda tangan atau cek status ke gateway.
     expect(semua.filter((f) => /\bprosesKabar\(/.test(baca(f))).map(relatif).sort()).toEqual(["server/layanan/pembayaran.ts", "server/layanan/pesanan.ts"]);
+    // Pintu tunai (O-03): hanya layanan loket yang memanggilnya, setelah petugas mencatat uang yang diterima.
+    expect(semua.filter((f) => /\bterbitkanTunai\(/.test(baca(f))).map(relatif).sort()).toEqual(["server/layanan/loket.ts", "server/layanan/pembayaran.ts"]);
     // Halaman, komponen, server action, dan route handler tidak mengimpor adapter pembayaran secara langsung.
     const pelanggar = semua.filter((f) => /[\\/](app|komponen)[\\/]/.test(f) && /@\/server\/adapter\/(?!jenis")/.test(baca(f))).map(relatif);
     expect(pelanggar).toEqual([]);
