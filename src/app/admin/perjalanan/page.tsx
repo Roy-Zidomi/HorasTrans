@@ -128,7 +128,10 @@ async function Daftar({ searchParams }: Pick<PageProps<"/admin/perjalanan">, "se
           {hasil.baris.map((p) => (
             <Tr key={p.id} data-uji="baris-perjalanan">
               <Td>
-                <span className="block font-medium">{formatHariTanggal(p.tanggal)}</span>
+                <Link href={`/admin/perjalanan/${p.id}`} className="block font-medium underline-offset-4 hover:underline">
+                  {formatHariTanggal(p.tanggal)}
+                  <span className="sr-only">, kelola perjalanan {p.namaJadwal}</span>
+                </Link>
                 <Jam p={p} />
                 <span className="mt-1 flex flex-col gap-0.5 text-xs text-tinta-kedua md:hidden">
                   <span>
@@ -171,7 +174,7 @@ export default function HalamanPerjalanan({ searchParams }: PageProps<"/admin/pe
     <>
       <KepalaHalaman
         judul="Perjalanan"
-        keterangan="Keberangkatan bertanggal yang dibuat otomatis dari jadwal. Untuk mengubah jam atau bus, ubah jadwalnya."
+        keterangan="Keberangkatan bertanggal yang dibuat otomatis dari jadwal. Buka satu perjalanan untuk mengganti bus, membatalkannya, atau menugaskan kru."
         aksi={
           <TautanTombol href="/admin/jadwal" varian="kedua">
             Kelola jadwal

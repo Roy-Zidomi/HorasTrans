@@ -13,6 +13,7 @@ import {
   ScrollText,
   SlidersHorizontal,
   Tag,
+  Ticket,
   Users,
   X,
   type LucideIcon,
@@ -27,7 +28,14 @@ type Butir = { href: string; label: string; ikon: LucideIcon };
 type Kelompok = { judul: string | null; butir: Butir[] };
 
 const MENU: Kelompok[] = [
-  { judul: null, butir: [{ href: "/admin", label: "Ringkasan", ikon: LayoutGrid }] },
+  {
+    judul: null,
+    butir: [
+      { href: "/admin", label: "Ringkasan", ikon: LayoutGrid },
+      // PRD "Panel admin": pesanan ditambah lewat layar loket.
+      { href: "/loket", label: "Jual di loket", ikon: Ticket },
+    ],
+  },
   {
     judul: "Layanan",
     butir: [
