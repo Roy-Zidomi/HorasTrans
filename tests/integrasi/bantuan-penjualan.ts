@@ -51,7 +51,8 @@ export function kontakUji(): Kontak {
 /** Tamu dengan cookie perangkat sendiri. */
 export function tamu(): Pemesan {
   urut += 1;
-  return { aktor: null, perangkatHash: `perangkat-uji-${urut}`, akses: [], ip: "127.0.0.1" };
+  // Tiap perangkat uji punya alamat sendiri, seperti pengunjung sungguhan di balik proxy.
+  return { aktor: null, perangkatHash: `perangkat-uji-${urut}`, akses: [], ip: `10.200.${(urut >> 8) & 255}.${urut & 255}` };
 }
 
 /** Akun penumpang lengkap dengan nomor telepon di profil. */

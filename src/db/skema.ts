@@ -504,6 +504,8 @@ export const pesanan = pgTable(
     dibatalkanPada: waktu("dibatalkan_pada"),
     /** SHA-256 cookie perangkat, untuk membatasi pesanan belum dibayar per perangkat. */
     perangkatHash: text("perangkat_hash"),
+    /** HMAC alamat IP pemesan web (bukan alamatnya sendiri), untuk membatasi pesanan belum dibayar per alamat. */
+    alamatHash: text("alamat_hash"),
     /** Dikirim peramban sekali per ringkasan, supaya tombol yang tertekan dua kali tidak membuat dua pesanan. */
     kunciIdempoten: text("kunci_idempoten"),
     /** Dinaikkan untuk mematikan tautan tiket yang sudah beredar. */
@@ -540,6 +542,7 @@ export const pesanan = pgTable(
     index("pesanan_menunggu_email_idx").on(t.email).where(sql`status = 'menunggu_bayar'`),
     index("pesanan_menunggu_telepon_idx").on(t.telepon).where(sql`status = 'menunggu_bayar'`),
     index("pesanan_menunggu_perangkat_idx").on(t.perangkatHash).where(sql`status = 'menunggu_bayar'`),
+    index("pesanan_menunggu_alamat_idx").on(t.alamatHash).where(sql`status = 'menunggu_bayar' AND alamat_hash IS NOT NULL`),
   ],
 );
 

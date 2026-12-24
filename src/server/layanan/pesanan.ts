@@ -29,6 +29,8 @@ import { muatRincian, type RincianPesanan } from "./rincian";
 import { aturanJual, jamBasisData, kunciPemesan, kunciPerjalanan, kursiBentrok, kursiDipegang, lepasKunciPerjalanan, muatRuas } from "./ruas";
 import { tautanCocok, uraiTautan } from "../tiket/tautan";
 import { log } from "../log";
+import { tandaTangani } from "../konfig";
+import { laporkan } from "../pemantauan";
 
 // ---------------------------------------------------------------------------
 // Membuat pesanan
@@ -74,6 +76,21 @@ export type PesananDibuat = { kode: string; versiAkses: number; batasBayarPada: 
 
 type Kontak = { nama: string; email: string; telepon: string };
 
+/**
+ * Batas pesanan belum dibayar dari satu alamat IP: satu lebih banyak daripada batas per kontak.
+ * Batas per kontak dan per perangkat saja bisa dilewati skrip yang mengarang kontak dan membuang
+ * cookie; alamat IP tidak bisa dikarang (lihat src/lib/ip.ts). Satu lebih banyak, supaya dua
+ * orang di balik satu jaringan rumah atau kantor tidak saling menghalangi.
+ */
+export function batasPerAlamat(maksPerKontak: number): number {
+  return maksPerKontak + 1;
+}
+
+/** Yang disimpan bukan alamatnya, melainkan HMAC-nya: cukup untuk menghitung, tidak bisa dibaca balik. */
+export function hashAlamat(ip: string | null): string | null {
+  return ip ? tandaTangani("alamat-pemesan", ip, 16) : null;
+}
+
 function awali(kolom: GalatKolom, awalan: string): GalatKolom {
   return Object.fromEntries(Object.entries(kolom).map(([k, v]) => [`${awalan}.${k}`, v]));
 }
@@ -99,6 +116,7 @@ async function tentukanKontak(pemesan: Pemesan, kontak: unknown): Promise<{ kont
 
 async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof skemaPesan>, siapa: Awaited<ReturnType<typeof tentukanKontak>>, opsi: { sekarang?: Date }): Promise<PesananDibuat> {
   const { kontak, penggunaId } = siapa;
+  const alamatHash = hashAlamat(pemesan.ip);
 
   // Dua permintaan dari kontak atau perangkat yang sama diproses bergantian (batas pesanan belum dibayar).
   await kunciPemesan(tx, [
@@ -106,6 +124,7 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
     `telepon:${kontak.telepon}`,
     ...(pemesan.perangkatHash ? [`perangkat:${pemesan.perangkatHash}`] : []),
     ...(penggunaId ? [`akun:${penggunaId}`] : []),
+    ...(alamatHash ? [`alamat:${alamatHash}`] : []),
   ]);
 
   // Tombol yang tertekan dua kali atau permintaan yang diulang jaringan: kembalikan pesanan yang sama.
@@ -144,6 +163,7 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
       telepon: sql<number>`count(*) FILTER (WHERE ${pesanan.telepon} = ${kontak.telepon})::int`,
       perangkat: sql<number>`count(*) FILTER (WHERE ${pesanan.perangkatHash} = ${pemesan.perangkatHash})::int`,
       akun: sql<number>`count(*) FILTER (WHERE ${pesanan.penggunaId} = ${penggunaId})::int`,
+      alamat: sql<number>`count(*) FILTER (WHERE ${pesanan.alamatHash} = ${alamatHash})::int`,
     })
     .from(pesanan)
     .where(
@@ -155,6 +175,7 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
           eq(pesanan.telepon, kontak.telepon),
           pemesan.perangkatHash ? eq(pesanan.perangkatHash, pemesan.perangkatHash) : undefined,
           penggunaId ? eq(pesanan.penggunaId, penggunaId) : undefined,
+          alamatHash ? eq(pesanan.alamatHash, alamatHash) : undefined,
         ),
       ),
     );
@@ -163,6 +184,13 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
     throw new GalatAplikasi(
       "BATAS_BELUM_BAYAR",
       `Masih ada ${terbanyak} pesanan yang belum dibayar dengan kontak atau perangkat ini. Selesaikan pembayarannya atau batalkan dulu, lalu pesan lagi.`,
+    );
+  }
+
+  if ((hitung?.alamat ?? 0) >= batasPerAlamat(aturan.maksPesananBelumBayar)) {
+    throw new GalatAplikasi(
+      "BATAS_JARINGAN",
+      `Sudah ada ${hitung?.alamat} pesanan yang belum dibayar dari jaringan internet ini. Selesaikan pembayarannya dulu, atau coba lagi dalam ${aturan.menitKunciKursi} menit.`,
     );
   }
 
@@ -193,6 +221,7 @@ async function simpanPesanan(tx: Tx, pemesan: Pemesan, data: z.output<typeof ske
       total,
       batasBayarPada,
       perangkatHash: pemesan.perangkatHash,
+      alamatHash,
       kunciIdempoten: data.kunciIdempoten,
       dibuatPada: sekarang,
     })
@@ -245,6 +274,15 @@ export async function buatPesanan(pemesan: Pemesan, masukan: unknown, opsi: { se
       if (pg?.code === KODE_PG.eksklusiDilanggar || pg?.code === KODE_PG.kebuntuan) throw new GalatKursiDiambil(diminta);
       // Kode booking atau kunci idempoten bertabrakan dengan transaksi lain yang selesai lebih dulu: ulangi sekali.
       if (pg?.code === KODE_PG.unikDilanggar && percobaan < 3 && (pg.constraint_name === "pesanan_kode_booking_unik" || pg.constraint_name === "pesanan_kunci_idempoten_unik")) continue;
+      if (e instanceof GalatAplikasi && e.kode === "BATAS_JARINGAN") {
+        // Tanda penguncian kursi massal: admin perlu tahu, walaupun permintaannya sudah ditolak.
+        await laporkan({
+          jenis: "kursi_dikunci_massal",
+          kunci: hashAlamat(pemesan.ip) ?? "tidak-diketahui",
+          ringkasan: "Satu alamat internet mencapai batas pesanan belum dibayar dan permintaan berikutnya ditolak. Bila berulang, kemungkinan ada yang sengaja mengunci kursi tanpa membayar.",
+          data: { perjalananId: data.perjalananId },
+        });
+      }
       throw e;
     }
   }

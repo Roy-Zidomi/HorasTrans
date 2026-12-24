@@ -6,10 +6,10 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db/klien";
-import { aturanLayanan, kota, masaJualKhusus, pengguna, perjalanan, peristiwaPesanan, pesanan, tarif, tiket, titikNaik } from "@/db/skema";
+import { aturanLayanan, kota, masaJualKhusus, pengguna, peringatan, perjalanan, peristiwaPesanan, pesanan, tarif, tiket, titikNaik } from "@/db/skema";
 import { GalatAksesPesanan, GalatAplikasi, GalatAturan, GalatKursiDiambil, GalatValidasi } from "@/lib/galat";
 import { tambahMenit, wibKeUtc } from "@/lib/waktu";
-import { TAMU } from "@/server/layanan/akses";
+import { TAMU, type Pemesan } from "@/server/layanan/akses";
 import { mulaiPembayaran, periksaPembayaran } from "@/server/layanan/pembayaran";
 import { kirimUlangTiket } from "@/server/layanan/pengiriman";
 import { ambilPesanan, batalkanPesanan, buatPesanan, bukaPesananTamu, daftarPesananSaya, pratinjauBatal } from "@/server/layanan/pesanan";
@@ -263,6 +263,50 @@ describe("Batas pesanan belum dibayar per kontak dan per perangkat", () => {
     expect(((await galatDari(() => pesan(perjalananId, MDN, SDK, ["1C"], { pemesan: perangkat }))) as GalatAplikasi).kode).toBe("BATAS_BELUM_BAYAR");
     // Perangkat lain dengan kontak lain tidak terpengaruh.
     await pesan(perjalananId, MDN, SDK, ["1C"]);
+  });
+
+  it("per alamat: skrip yang mengarang kontak dan membuang cookie tetap berhenti di batas per alamat, dan admin diberi peringatan", async () => {
+    // Tanpa cookie perangkat, kontak berbeda tiap permintaan, tetapi semuanya dari satu alamat.
+    const skrip = (): Pemesan => ({ aktor: null, perangkatHash: null, akses: [], ip: "203.0.113.50" });
+    const kursi = ["1A", "1B", "1C", "1D", "2A", "2B", "2C"];
+    const hasil: string[] = [];
+    for (const nomor of kursi) {
+      hasil.push(
+        await pesan(perjalananId, MDN, SDK, [nomor], { pemesan: skrip() }).then(
+          () => "dibuat",
+          (g: unknown) => (g as GalatAplikasi).kode,
+        ),
+      );
+    }
+    // Batas per kontak 2, jadi batas per alamat 3.
+    expect(hasil).toEqual(["dibuat", "dibuat", "dibuat", "BATAS_JARINGAN", "BATAS_JARINGAN", "BATAS_JARINGAN", "BATAS_JARINGAN"]);
+    expect(await db.$count(tiket, eq(tiket.status, "terkunci"))).toBe(3);
+    // Alamat lain tidak terpengaruh.
+    await pesan(perjalananId, MDN, SDK, ["3A"], { pemesan: { aktor: null, perangkatHash: null, akses: [], ip: "203.0.113.51" } });
+    // Yang disimpan bukan alamatnya.
+    const baris = await db.select({ alamatHash: pesanan.alamatHash }).from(pesanan);
+    expect(baris.every((b) => b.alamatHash !== null && !b.alamatHash.includes("203.0.113"))).toBe(true);
+    const [amaran] = await db.select().from(peringatan).where(eq(peringatan.jenis, "kursi_dikunci_massal"));
+    expect(amaran?.jumlah).toBe(4);
+    expect(JSON.stringify(amaran)).not.toContain("203.0.113");
+  });
+
+  it("per alamat: permintaan bersamaan dari satu alamat tidak bisa menembus batas", async () => {
+    const hasil = await Promise.allSettled(
+      ["1A", "1B", "1C", "1D", "2A", "2B", "2C", "2D"].map((nomor) => pesan(perjalananId, MDN, SDK, [nomor], { pemesan: { aktor: null, perangkatHash: null, akses: [], ip: "203.0.113.60" } })),
+    );
+    expect(hasil.filter((h) => h.status === "fulfilled")).toHaveLength(3);
+    expect(await db.$count(pesanan)).toBe(3);
+  });
+
+  it("per alamat: pesanan yang sudah lunas atau habis waktunya tidak dihitung, dan alamat yang tidak diketahui tidak dibatasi", async () => {
+    const dari = (): Pemesan => ({ aktor: null, perangkatHash: null, akses: [], ip: "203.0.113.70" });
+    const lunas = await pesan(perjalananId, MDN, SDK, ["1A"], { pemesan: dari() });
+    await bayarLunas(lunas);
+    await pesan(perjalananId, MDN, SDK, ["1B"], { pemesan: dari(), sekarang: tambahMenit(new Date(), -20) });
+    for (const nomor of ["1C", "1D", "2A"]) await pesan(perjalananId, MDN, SDK, [nomor], { pemesan: dari() });
+    expect(((await galatDari(() => pesan(perjalananId, MDN, SDK, ["2B"], { pemesan: dari() }))) as GalatAplikasi).kode).toBe("BATAS_JARINGAN");
+    for (const nomor of ["3A", "3B", "3C", "3D"]) await pesan(perjalananId, MDN, SDK, [nomor], { pemesan: { aktor: null, perangkatHash: null, akses: [], ip: null } });
   });
 
   it("yang dihitung hanya pesanan yang masih menunggu bayar: lunas, dibatalkan, dan kedaluwarsa tidak dihitung", async () => {

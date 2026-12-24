@@ -58,7 +58,7 @@ function buatPermintaan(acak: () => number, gelombang: number): Permintaan[] {
     const kursi = new Set<string>();
     while (kursi.size < jumlah) kursi.add(KURSI[Math.floor(acak() * KURSI.length)]!);
     const nomor = gelombang * 10_000 + i;
-    return { nomor, pemesan: { aktor: null, perangkatHash: `beban-${nomor}`, akses: [], ip: "127.0.0.1" }, naik, turun, kursi: [...kursi] };
+    return { nomor, pemesan: { aktor: null, perangkatHash: `beban-${nomor}`, akses: [], ip: `10.${(nomor >> 16) & 255}.${(nomor >> 8) & 255}.${nomor & 255}` }, naik, turun, kursi: [...kursi] };
   });
 }
 

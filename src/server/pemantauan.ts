@@ -17,6 +17,7 @@ import { log, saringData, saringTeks } from "./log";
 
 export const JENIS_PERINGATAN = {
   webhook_ditolak: { label: "Webhook pembayaran ditolak", tingkat: "sedang" },
+  kursi_dikunci_massal: { label: "Banyak pesanan belum dibayar dari satu alamat", tingkat: "sedang" },
   webhook_gagal: { label: "Webhook pembayaran gagal diproses", tingkat: "tinggi" },
   gateway_gagal: { label: "Gateway pembayaran tidak menjawab", tingkat: "sedang" },
   tiket_tidak_terkirim: { label: "E-tiket tidak terkirim", tingkat: "tinggi" },

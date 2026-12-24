@@ -1,0 +1,2 @@
+ALTER TABLE "pesanan" ADD COLUMN "alamat_hash" text;--> statement-breakpoint
+CREATE INDEX "pesanan_menunggu_alamat_idx" ON "pesanan" USING btree ("alamat_hash") WHERE status = 'menunggu_bayar' AND alamat_hash IS NOT NULL;

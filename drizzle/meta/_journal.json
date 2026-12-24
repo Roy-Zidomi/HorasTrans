@@ -50,6 +50,13 @@
       "when": 1798080164190,
       "tag": "0006_kesiapan_rilis",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798128841824,
+      "tag": "0007_batas_per_alamat",
+      "breakpoints": true
     }
   ]
 }
