@@ -7,6 +7,7 @@ import { GarisRute, PasanganKota } from "@/komponen/merek/garis-rute";
 import { Bayar, PeriksaTerlambat } from "@/komponen/penumpang/bayar";
 import { FormCek } from "@/komponen/penumpang/form-cek";
 import { KirimUlang } from "@/komponen/penumpang/kirim-ulang";
+import { MatikanTautan } from "@/komponen/penumpang/matikan-tautan";
 import { Salin } from "@/komponen/penumpang/salin";
 import { SegarBerkala } from "@/komponen/penumpang/segar-berkala";
 import { Catatan, Status, type JenisStatus } from "@/komponen/ui/status";
@@ -19,7 +20,7 @@ import { LABEL_METODE, normalKode, tulisTelepon, type StatusPesananTeks } from "
 import { formatRupiah } from "@/lib/uang";
 import { formatDurasi, formatJam, formatTanggalJam, formatTanggalPanjang, hariIniWib, tanggalWib } from "@/lib/waktu";
 import { akunPenumpang } from "@/server/layanan/akses";
-import { ambilPesanan } from "@/server/layanan/pesanan";
+import { aksesHanyaTautan, ambilPesanan } from "@/server/layanan/pesanan";
 import type { KirimRinci, RefundRinci, RincianPesanan } from "@/server/layanan/rincian";
 import { ambilPemesan } from "@/server/pemesan";
 import { qrSvg } from "@/server/tiket/qr";
@@ -136,7 +137,7 @@ function Harga({ r }: { r: RincianPesanan }) {
 
 const NAMA_KANAL: Record<KirimRinci["kanal"], string> = { email: "Email", whatsapp: "WhatsApp", sms: "SMS" };
 
-function Pengiriman({ r }: { r: RincianPesanan }) {
+function Pengiriman({ r, hanyaTautan }: { r: RincianPesanan; hanyaTautan: boolean }) {
   const terakhir = (["email", "whatsapp", "sms"] as const).map((kanal) => r.pengiriman.findLast((k) => k.kanal === kanal)).filter((k) => k !== undefined);
   const antre = terakhir.some((k) => k.status === "antre");
   const sampai = terakhir.some((k) => k.status === "terkirim");
@@ -168,6 +169,7 @@ function Pengiriman({ r }: { r: RincianPesanan }) {
       )}
       <KirimUlang kode={r.kode} />
       <p className="text-sm text-tinta-kedua">Email atau nomor salah? Hubungi layanan pelanggan {NAMA_PO} dengan bukti bayar untuk memperbaikinya.</p>
+      {!hanyaTautan && <MatikanTautan kode={r.kode} />}
       {antre && <SegarBerkala />}
     </Blok>
   );
@@ -276,6 +278,7 @@ async function Isi({ params }: PageProps<"/pesanan/[kode]">) {
     throw e;
   }
 
+  const hanyaTautan = await aksesHanyaTautan(pemesan, kode);
   const lewat = r.status === "kedaluwarsa" || r.lewatBatas;
   const cariLagi = alamatCari({ asal: r.kotaNaik.id, tujuan: r.kotaTurun.id, tanggal: tanggalWib(r.berangkatPada) >= hariIniWib() ? tanggalWib(r.berangkatPada) : null });
   const batalkan = `/pesanan/${r.kode}/batalkan`;
@@ -361,7 +364,7 @@ async function Isi({ params }: PageProps<"/pesanan/[kode]">) {
       <Harga r={r} />
       {/* Pesanan yang terbayar dua kali tetap terbit; pembayaran keduanya dikembalikan penuh. */}
       {r.status === "terbit" && r.refund.length > 0 && <Refund r={r} />}
-      {r.status === "terbit" && <Pengiriman r={r} />}
+      {r.status === "terbit" && <Pengiriman r={r} hanyaTautan={hanyaTautan} />}
 
       {(r.status === "dibatalkan" || r.status === "refund") && (
         <TautanTombol varian="kedua" href={cariLagi} className="self-start" ikon={<Search size={16} strokeWidth={1.75} aria-hidden />}>

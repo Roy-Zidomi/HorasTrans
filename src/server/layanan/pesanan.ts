@@ -22,7 +22,7 @@ import { gerbangBernama } from "../adapter";
 import { catatPercobaan, hapusJatah, periksaJatah, tulisTunggu } from "../auth/batas-laju";
 import { hashToken, samaAman, tokenAcak } from "../auth/token";
 import { email as skemaEmail, idPilihan, namaOrang, telepon as skemaTelepon, urai, z } from "../validasi";
-import { akunPenumpang, wajibAksesPesanan, type BuktiAkses, type Pemesan } from "./akses";
+import { akunPenumpang, hanyaLewatTautan, wajibAksesPesanan, wajibBuktiKontak, type BuktiAkses, type Pemesan } from "./akses";
 import { pembayaranPokok, prosesKabar } from "./pembayaran";
 import { kodeBookingBaru, siapkanPenjualan } from "./jual";
 import { muatRincian, type RincianPesanan } from "./rincian";
@@ -413,16 +413,43 @@ export async function bukaPesananTamu(masukan: unknown, konteks: { ip: string | 
 }
 
 /**
- * Tautan tiket dari email, WhatsApp, atau SMS (/t/<KODE>-<tanda>). Tandanya HMAC 128 bit atas kode
- * booking dan versi akses, jadi tidak bisa ditebak dan tidak butuh batas percobaan.
- * Null bila tautan rusak, palsu, atau sudah dimatikan dengan menaikkan versi akses.
+ * Tautan tiket dari email, WhatsApp, atau SMS (/t/<KODE>-<batas>-<tanda>). Tandanya HMAC 128 bit
+ * atas kode booking, versi akses, dan batas berlakunya, jadi tidak bisa ditebak dan tidak butuh
+ * batas percobaan. Null bila tautan rusak, palsu, sudah lewat batasnya, atau sudah dimatikan
+ * dengan menaikkan versi akses. Akses yang didapat ditandai `lewatTautan`.
  */
-export async function bukaDenganTautan(token: unknown): Promise<BuktiAkses | null> {
+export async function bukaDenganTautan(token: unknown, opsi: { sekarang?: Date } = {}): Promise<BuktiAkses | null> {
   const terurai = typeof token === "string" ? uraiTautan(token) : null;
   if (!terurai) return null;
   const [p] = await db.select({ kode: pesanan.kodeBooking, versi: pesanan.versiAkses }).from(pesanan).where(eq(pesanan.kodeBooking, terurai.kode));
-  if (!p || !tautanCocok(p.kode, p.versi, terurai.tanda)) return null;
-  return { kode: p.kode, versi: p.versi };
+  if (!p || !tautanCocok(p.kode, p.versi, terurai.batasDetik, terurai.tanda, opsi.sekarang)) return null;
+  return { kode: p.kode, versi: p.versi, lewatTautan: true };
+}
+
+/** Untuk halaman: apakah peminta membuka pesanan ini hanya dengan tautan tiket (tindakan penting disembunyikan). */
+export async function aksesHanyaTautan(pemesan: Pemesan, kode: unknown): Promise<boolean> {
+  const p = await wajibAksesPesanan(pemesan, kode);
+  return hanyaLewatTautan(pemesan, p);
+}
+
+/**
+ * Mematikan semua tautan tiket yang sudah beredar untuk pesanan ini, misalnya setelah pesannya
+ * terlanjur diteruskan ke orang lain. Versi akses dinaikkan: tautan lama dan akses peramban lain
+ * langsung tidak berlaku. Peminta menerima bukti baru; tautan baru didapat dengan kirim ulang tiket.
+ */
+export async function matikanTautan(pemesan: Pemesan, kode: unknown): Promise<BuktiAkses> {
+  const p = await wajibAksesPesanan(pemesan, kode);
+  wajibBuktiKontak(pemesan, p);
+  const [baru] = await db.transaction(async (tx) => {
+    const hasil = await tx
+      .update(pesanan)
+      .set({ versiAkses: sql`${pesanan.versiAkses} + 1` })
+      .where(eq(pesanan.id, p.id))
+      .returning({ versi: pesanan.versiAkses });
+    await tx.insert(peristiwaPesanan).values({ pesananId: p.id, jenis: "tautan_dimatikan", keterangan: "Tautan tiket yang sudah beredar dimatikan oleh pemesan." });
+    return hasil;
+  });
+  return { kode: p.kodeBooking, versi: baru!.versi };
 }
 
 export type ProfilPemesan = { nama: string; email: string; telepon: string | null };
@@ -564,6 +591,8 @@ export type HasilBatal = { status: StatusPesanan; nilaiRefund: number };
  */
 export async function batalkanPesanan(pemesan: Pemesan, kode: unknown, masukan: unknown, opsi: { sekarang?: Date } = {}): Promise<HasilBatal> {
   const awal = await wajibAksesPesanan(pemesan, kode);
+  // Pesan berisi tautan tiket bisa diteruskan; pemegang tautan saja tidak boleh membatalkan.
+  wajibBuktiKontak(pemesan, awal);
   const { nilaiDisetujui } = urai(skemaBatal, masukan);
 
   // Pesanan belum dibayar dengan pembayaran yang sedang berjalan: tutup dulu di gateway dan pastikan

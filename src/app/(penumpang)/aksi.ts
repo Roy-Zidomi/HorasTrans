@@ -7,7 +7,7 @@ import type { HasilAksi } from "@/lib/hasil";
 import { jalankanAksiPemesan } from "@/server/aksi";
 import { periksaPembayaran, mulaiPembayaran } from "@/server/layanan/pembayaran";
 import { kirimUlangTiket, prosesAntrean, type HasilKirimUlang } from "@/server/layanan/pengiriman";
-import { batalkanPesanan, buatPesanan, bukaPesananTamu, type HasilBatal } from "@/server/layanan/pesanan";
+import { batalkanPesanan, buatPesanan, bukaPesananTamu, matikanTautan, type HasilBatal } from "@/server/layanan/pesanan";
 import { beriAkses } from "@/server/pemesan";
 import { log } from "@/server/log";
 
@@ -67,5 +67,16 @@ export async function aksiBukaPesanan(masukan: unknown): Promise<HasilAksi<never
     const bukti = await bukaPesananTamu(masukan, { ip: pemesan.ip });
     await beriAkses(bukti);
     redirect(`/pesanan/${bukti.kode}`);
+  });
+}
+
+/**
+ * Mematikan tautan tiket yang sudah beredar. Peramban ini langsung menerima bukti akses yang baru,
+ * supaya pemesan tidak ikut terkunci dari pesanannya sendiri.
+ */
+export async function aksiMatikanTautan(kode: string): Promise<HasilAksi<null>> {
+  return jalankanAksiPemesan(async (pemesan) => {
+    await beriAkses(await matikanTautan(pemesan, kode));
+    return null;
   });
 }

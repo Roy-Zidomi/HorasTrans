@@ -175,7 +175,7 @@ describe("Aturan 3, 9, dan 11 struktur: pesanan hanya dibuka pemiliknya, tiket h
 
   it("Aturan 9 dan 11: setiap fungsi layanan yang menerima kode booking dari pemesan memeriksa aksesnya lebih dulu", () => {
     const penerima = fungsiLayanan().filter((f) => /\bpemesan: Pemesan, kode: unknown\b/.test(f.tanda) && f.nama !== "wajibAksesPesanan");
-    expect(penerima.map((f) => f.nama).sort()).toEqual(["ambilPesanan", "batalkanPesanan", "kirimUlangTiket", "mulaiPembayaran", "periksaPembayaran", "pratinjauBatal"]);
+    expect(penerima.map((f) => f.nama).sort()).toEqual(["aksesHanyaTautan", "ambilPesanan", "batalkanPesanan", "kirimUlangTiket", "matikanTautan", "mulaiPembayaran", "periksaPembayaran", "pratinjauBatal"]);
 
     const tanpaPeriksa = penerima.filter((f) => !/^(const \w+ = )?await wajibAksesPesanan\(pemesan, kode\);$/.test(f.barisPertama)).map((f) => `${f.berkas}: ${f.nama}`);
     expect(tanpaPeriksa).toEqual([]);

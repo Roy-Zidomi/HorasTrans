@@ -14,7 +14,7 @@ import { NAMA_PO } from "@/lib/merek";
 import { normalKode } from "@/lib/pesanan";
 import { formatRupiah } from "@/lib/uang";
 import { formatTanggalJam } from "@/lib/waktu";
-import { ambilPesanan, pratinjauBatal, type PratinjauBatal } from "@/server/layanan/pesanan";
+import { aksesHanyaTautan, ambilPesanan, pratinjauBatal, type PratinjauBatal } from "@/server/layanan/pesanan";
 import type { RincianPesanan } from "@/server/layanan/rincian";
 import { ambilPemesan } from "@/server/pemesan";
 
@@ -86,8 +86,9 @@ async function Isi({ params }: PageProps<"/pesanan/[kode]/batalkan">) {
 
   let p: PratinjauBatal;
   let r: RincianPesanan;
+  let hanyaTautan: boolean;
   try {
-    [p, r] = await Promise.all([pratinjauBatal(pemesan, kode), ambilPesanan(pemesan, kode)]);
+    [p, r, hanyaTautan] = await Promise.all([pratinjauBatal(pemesan, kode), ambilPesanan(pemesan, kode), aksesHanyaTautan(pemesan, kode)]);
   } catch (e) {
     // Belum membuktikan kepemilikan: halaman pesanan yang meminta buktinya.
     if (e instanceof GalatAplikasi && e.kode === "PERLU_BUKTI") redirect(`/pesanan/${kode}`);
@@ -111,7 +112,18 @@ async function Isi({ params }: PageProps<"/pesanan/[kode]/batalkan">) {
         </div>
       </header>
 
-      {!p.bisa ? (
+      {p.bisa && hanyaTautan ? (
+        <Catatan jenis="info" judul="Buktikan dulu bahwa Anda pemesannya">
+          <p>
+            Halaman ini dibuka dari tautan tiket di pesan, dan pesan seperti itu bisa diteruskan ke siapa saja. Untuk membatalkan, buka pesanan dengan kode booking dan email atau nomor telepon pemesan.
+          </p>
+          <p className="mt-3">
+            <TautanTombol varian="kedua" ukuran="kecil" href={`/cek-pesanan?kode=${kode}`}>
+              Buka lewat Cek pesanan
+            </TautanTombol>
+          </p>
+        </Catatan>
+      ) : !p.bisa ? (
         <Catatan jenis="waspada" judul="Pesanan ini tidak bisa dibatalkan">
           <p>{p.halangan}</p>
           <p className="mt-3">

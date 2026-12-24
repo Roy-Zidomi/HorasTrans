@@ -6,18 +6,26 @@ import { asc, eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db/klien";
 import { pengiriman, pesanTiruan } from "@/db/skema";
-import { GalatAturan } from "@/lib/galat";
+import { GalatAksesPesanan, GalatAplikasi, GalatAturan } from "@/lib/galat";
 import { pasangAdapter } from "@/server/adapter";
 import type { PengirimEmail } from "@/server/adapter/pesan";
 import { emailTiruan } from "@/server/adapter/tiruan-pesan";
 import { kirimUlangTiket, prosesAntrean } from "@/server/layanan/pengiriman";
-import { ambilPesanan, batalkanPesanan } from "@/server/layanan/pesanan";
+import type { Pemesan } from "@/server/layanan/akses";
+import { ambilPesanan, batalkanPesanan, bukaDenganTautan, bukaPesananTamu, matikanTautan } from "@/server/layanan/pesanan";
 import { muatRincian } from "@/server/layanan/rincian";
 import { pdfTiket, teksPdf } from "@/server/tiket/pdf";
 import { qrSvg } from "@/server/tiket/qr";
-import { tautanCocok, tautanTiket, uraiTautan } from "@/server/tiket/tautan";
+import { batasTautan, tautanCocok, tautanTiket, uraiTautan } from "@/server/tiket/tautan";
 import { buatDataDasar, buatPerjalanan, buatTarifDasar, galatDari, hari, kosongkan, type DataDasar } from "./bantuan";
-import { bayarLunas, kosongkanPenjualan, pesan, pesananDari, tiketDari } from "./bantuan-penjualan";
+import { bayarLunas, kosongkanPenjualan, pesan, pesananDari, tamu, tiketDari } from "./bantuan-penjualan";
+
+/** Bagian sesudah /t/ dari tautan tiket di dalam isi pesan. */
+function tautanDi(isi: string): string {
+  const cocok = /http:\/\/localhost:3000\/t\/([A-Za-z0-9_-]+)/.exec(isi);
+  if (!cocok) throw new Error("Pesan tidak memuat tautan tiket.");
+  return cocok[1]!;
+}
 
 const [MDN, SDK] = [1, 2] as const;
 const TANGGAL = hari(5);
@@ -72,7 +80,6 @@ describe("P-07 e-tiket dikirim ke email dan WhatsApp setelah lunas", () => {
     const p = await pesananLunas();
     await prosesAntrean({ pesananId: p.id });
     const [email, wa] = await kotakKeluar();
-    const tautan = tautanTiket(p.kode, p.versiAkses);
 
     expect(email).toMatchObject({ kanal: "email", tujuan: "budi@tes.lokal", berhasil: true });
     expect(email!.subjek).toContain(p.kode);
@@ -82,7 +89,7 @@ describe("P-07 e-tiket dikirim ke email dan WhatsApp setelah lunas", () => {
       expect(isi).toContain("Kursi 1B: Lamria Hutagalung");
       expect(isi).toContain("08.30 WIB");
       expect(isi).toContain("Loket Medan");
-      expect(isi).toContain(tautan);
+      expect(await bukaDenganTautan(tautanDi(isi))).toEqual({ kode: p.kode, versi: p.versiAkses, lewatTautan: true });
     }
     expect(email!.lampiran).toMatchObject([{ nama: `e-tiket-${p.kode}.pdf`, tipe: "application/pdf" }]);
     expect(email!.lampiran![0]!.ukuran).toBeGreaterThan(2_000);
@@ -102,7 +109,7 @@ describe("P-07 e-tiket dikirim ke email dan WhatsApp setelah lunas", () => {
     ]);
     const sms = (await kotakKeluar()).find((m) => m.kanal === "sms")!;
     expect(sms).toMatchObject({ tujuan: "+6281234560000", berhasil: true });
-    expect(sms.isi).toContain(tautanTiket(p.kode, p.versiAkses));
+    expect(await bukaDenganTautan(tautanDi(sms.isi))).toEqual({ kode: p.kode, versi: p.versiAkses, lewatTautan: true });
     expect(sms.isi).toContain(p.kode);
     // SMS tidak memuat nama penumpang.
     expect(sms.isi).not.toContain("Budi");
@@ -241,19 +248,97 @@ describe("Aturan 10: QR dan tautan tiket tanpa data pribadi", () => {
 
   it("Aturan 10: tautan tiket hanya memuat kode booking dan tanda tangan, dan tidak bisa dikarang", async () => {
     const p = await pesananLunas();
-    const tautan = tautanTiket(p.kode, p.versiAkses);
-    expect(tautan).toMatch(new RegExp(`^http://localhost:3000/t/${p.kode}-[A-Za-z0-9_-]{22}$`));
+    const batas = new Date(Date.now() + 3600_000);
+    const tautan = tautanTiket(p.kode, p.versiAkses, batas);
+    expect(tautan).toMatch(new RegExp(`^http://localhost:3000/t/${p.kode}-[0-9a-z]{5,9}-[A-Za-z0-9_-]{22}$`));
     for (const pribadi of ["budi", "sitorus", "tes.lokal", "81234567891"]) expect(tautan.toLowerCase()).not.toContain(pribadi);
 
     const terurai = uraiTautan(tautan.split("/t/")[1]!)!;
     expect(terurai.kode).toBe(p.kode);
-    expect(tautanCocok(terurai.kode, p.versiAkses, terurai.tanda)).toBe(true);
+    expect(terurai.batasDetik).toBe(Math.floor(batas.getTime() / 1000));
+    expect(tautanCocok(terurai.kode, p.versiAkses, terurai.batasDetik, terurai.tanda)).toBe(true);
     // Tanda milik pesanan lain, versi akses yang sudah dinaikkan, dan tanda karangan ditolak.
-    expect(tautanCocok("ZZZZZZZ", p.versiAkses, terurai.tanda)).toBe(false);
-    expect(tautanCocok(p.kode, p.versiAkses + 1, terurai.tanda)).toBe(false);
-    expect(tautanCocok(p.kode, p.versiAkses, "A".repeat(22))).toBe(false);
-    for (const rusak of ["", p.kode, `${p.kode}-`, `${p.kode}-pendek`, `-${terurai.tanda}`, `../${p.kode}-${terurai.tanda}`]) {
+    expect(tautanCocok("ZZZZZZZ", p.versiAkses, terurai.batasDetik, terurai.tanda)).toBe(false);
+    expect(tautanCocok(p.kode, p.versiAkses + 1, terurai.batasDetik, terurai.tanda)).toBe(false);
+    expect(tautanCocok(p.kode, p.versiAkses, terurai.batasDetik, "A".repeat(22))).toBe(false);
+    const b36 = terurai.batasDetik.toString(36);
+    for (const rusak of ["", p.kode, `${p.kode}-`, `${p.kode}-${terurai.tanda}`, `${p.kode}-${b36}-pendek`, `-${b36}-${terurai.tanda}`, `../${p.kode}-${b36}-${terurai.tanda}`, `${p.kode}-${b36.toUpperCase()}X-${terurai.tanda}`]) {
       expect(uraiTautan(rusak), rusak).toBeNull();
     }
+  });
+});
+
+describe("Tautan tiket: berbatas waktu, bisa dimatikan, dan tidak cukup untuk membatalkan (Aturan 9)", () => {
+  const JAM = 3600_000;
+
+  it("berlaku sampai 24 jam sesudah bus tiba, dan paling singkat 72 jam sejak dikirim", () => {
+    const kini = new Date("2027-03-01T00:00:00Z");
+    // Perjalanan masih seminggu lagi: batasnya mengikuti jam tiba.
+    const tibaJauh = new Date(kini.getTime() + 7 * 24 * JAM);
+    expect(batasTautan(tibaJauh, kini).getTime()).toBe(tibaJauh.getTime() + 24 * JAM);
+    // Kabar refund dikirim sesudah perjalanan lewat: tetap bisa dibuka tiga hari.
+    const tibaLampau = new Date(kini.getTime() - 10 * 24 * JAM);
+    expect(batasTautan(tibaLampau, kini).getTime()).toBe(kini.getTime() + 72 * JAM);
+  });
+
+  it("tautan yang lewat batasnya tidak membuka apa pun, dan batasnya tidak bisa diundur", async () => {
+    const p = await pesananLunas();
+    await prosesAntrean({ pesananId: p.id });
+    const token = tautanDi((await kotakKeluar())[0]!.isi);
+    const terurai = uraiTautan(token)!;
+    const tiba = (await ambilPesanan(p.pemesan, p.kode)).tibaPada;
+    expect(terurai.batasDetik).toBeGreaterThanOrEqual(Math.floor(tiba.getTime() / 1000) + 24 * 3600 - 1);
+
+    const batas = new Date(terurai.batasDetik * 1000);
+    expect(await bukaDenganTautan(token, { sekarang: new Date(batas.getTime() - 1000) })).not.toBeNull();
+    expect(await bukaDenganTautan(token, { sekarang: new Date(batas.getTime() + 1000) })).toBeNull();
+    // Mengganti batas di alamat tidak menolong: tandanya ikut menandatangani batas itu.
+    const diundur = `${p.kode}-${(terurai.batasDetik + 365 * 24 * 3600).toString(36)}-${terurai.tanda}`;
+    expect(uraiTautan(diundur)).not.toBeNull();
+    expect(await bukaDenganTautan(diundur)).toBeNull();
+  });
+
+  it("pemesan mematikan tautan yang sudah beredar: tautan lama dan akses peramban lain mati, kirim ulang memberi tautan baru", async () => {
+    const p = await pesananLunas();
+    await prosesAntrean({ pesananId: p.id });
+    const lama = tautanDi((await kotakKeluar())[0]!.isi);
+    const penerimaTerusan: Pemesan = { ...tamu(), akses: [(await bukaDenganTautan(lama))!] };
+    expect((await ambilPesanan(penerimaTerusan, p.kode)).kode).toBe(p.kode);
+
+    const bukti = await matikanTautan(p.pemesan, p.kode);
+
+    expect(bukti).toEqual({ kode: p.kode, versi: p.versiAkses + 1 });
+    expect(await bukaDenganTautan(lama)).toBeNull();
+    expect(await galatDari(() => ambilPesanan(penerimaTerusan, p.kode))).toBeInstanceOf(GalatAksesPesanan);
+    // Pemesan sendiri tetap masuk dengan bukti barunya, dan tiketnya tidak berubah.
+    const pemilik: Pemesan = { ...p.pemesan, akses: [bukti] };
+    expect((await ambilPesanan(pemilik, p.kode)).status).toBe("terbit");
+    expect((await tiketDari(p.kode)).every((t) => t.status === "terjual")).toBe(true);
+    // Kirim ulang membawa tautan baru yang berlaku.
+    await kirimUlangTiket(pemilik, p.kode, { kanal: "email" });
+    const baru = tautanDi((await kotakKeluar()).at(-1)!.isi);
+    expect(baru).not.toBe(lama);
+    expect(await bukaDenganTautan(baru)).toEqual({ kode: p.kode, versi: p.versiAkses + 1, lewatTautan: true });
+  });
+
+  it("pemegang tautan saja bisa melihat tiket, tetapi tidak bisa membatalkan atau mematikan tautan; dengan kode booking + kontak bisa", async () => {
+    const p = await pesananLunas();
+    await prosesAntrean({ pesananId: p.id });
+    const token = tautanDi((await kotakKeluar())[0]!.isi);
+    const lewatTautan: Pemesan = { ...tamu(), akses: [(await bukaDenganTautan(token))!] };
+
+    const r = await ambilPesanan(lewatTautan, p.kode);
+    expect(r.tiket.map((t) => t.nomorKursi)).toEqual(["1A", "1B"]);
+    const batal = (await galatDari(() => batalkanPesanan(lewatTautan, p.kode, { nilaiDisetujui: 0 }))) as GalatAplikasi;
+    const matikan = (await galatDari(() => matikanTautan(lewatTautan, p.kode))) as GalatAplikasi;
+    expect(batal.kode).toBe("PERLU_KONTAK");
+    expect(matikan.kode).toBe("PERLU_KONTAK");
+    expect((await pesananDari(p.kode)).status).toBe("terbit");
+    expect((await pesananDari(p.kode)).versiAkses).toBe(p.versiAkses);
+
+    // Orang yang sama membuktikan diri dengan kode booking + email pemesan: sekarang boleh.
+    const terbukti: Pemesan = { ...tamu(), akses: [await bukaPesananTamu({ kode: p.kode, kontak: "budi@tes.lokal" }, { ip: "10.9.9.9" })] };
+    const pratinjau = await batalkanPesanan(terbukti, p.kode, { nilaiDisetujui: 1 }).catch((e: unknown) => e as GalatAplikasi);
+    expect((pratinjau as GalatAplikasi).kode).toBe("REFUND_BERUBAH");
   });
 });

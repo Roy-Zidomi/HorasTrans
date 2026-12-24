@@ -26,7 +26,7 @@ import { catatPercobaan, periksaJatah, tulisTunggu } from "../auth/batas-laju";
 import { laporkan } from "../pemantauan";
 import { pdfTiket } from "../tiket/pdf";
 import { emailKabar, emailTiket, JENIS_KABAR, smsKabar, smsTiket, whatsappKabar, whatsappTiket, type DataKabar, type JenisKabar } from "../tiket/pesan";
-import { tautanTiket } from "../tiket/tautan";
+import { batasTautan, tautanTiket } from "../tiket/tautan";
 import { urai, z } from "../validasi";
 import { wajibAksesPesanan, type Pemesan } from "./akses";
 import { muatRincian, type RincianPesanan } from "./rincian";
@@ -167,7 +167,7 @@ function pengingatBasi(r: RincianPesanan, sekarang: Date): string | null {
 }
 
 async function kirim(baris: Pengiriman, p: Pesanan, r: RincianPesanan): Promise<HasilKirim> {
-  const tautan = tautanTiket(p.kodeBooking, p.versiAkses);
+  const tautan = tautanTiket(p.kodeBooking, p.versiAkses, batasTautan(r.tibaPada));
   const kabar = jenisKabar(baris.jenis);
   if (kabar) {
     const data = baris.data ?? {};

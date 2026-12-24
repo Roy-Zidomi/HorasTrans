@@ -19,7 +19,7 @@ async function Isi({ searchParams }: PageProps<"/cek-pesanan">) {
     <>
       {sp.tautan === "tidak-berlaku" && (
         <Catatan jenis="waspada" judul="Tautan tiket itu tidak berlaku">
-          Tautannya rusak atau sudah diganti. Buka pesanan dengan kode booking di bawah ini.
+          Tautannya rusak, sudah habis masa berlakunya, atau sudah dimatikan pemesannya. Buka pesanan dengan kode booking di bawah ini.
         </Catatan>
       )}
       <FormCek kodeAwal={kode} />

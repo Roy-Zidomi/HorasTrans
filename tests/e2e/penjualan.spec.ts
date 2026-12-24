@@ -312,6 +312,30 @@ test.describe("Alur tamu (P-01 sampai P-08)", () => {
       await halaman.goto(`${tautan!.slice(0, -4)}AAAA`);
       await expect(halaman).toHaveURL(/\/cek-pesanan\?tautan=tidak-berlaku$/);
       await expect(tampak(halaman, "Tautan tiket itu tidak berlaku")).toBeVisible();
+
+      // Pesan berisi tautan bisa diteruskan: pemegang tautan saja boleh melihat tiket, tetapi tidak
+      // bisa membatalkan pesanan atau mematikan tautan.
+      await halaman.goto(tautan!);
+      await expect(halaman.getByRole("heading", { level: 1, name: "E-tiket Anda" })).toBeVisible();
+      await expect(halaman.getByRole("button", { name: "Matikan tautan lama" })).toHaveCount(0);
+      await halaman.goto(`/pesanan/${kodeTamu}/batalkan`);
+      await expect(tampak(halaman, "Buktikan dulu bahwa Anda pemesannya")).toBeVisible();
+      await expect(halaman.getByRole("button", { name: /^Batalkan/ })).toHaveCount(0);
+      await periksaTampilan(halaman, "halaman batal yang dibuka lewat tautan tiket");
+
+      // Pemesan, yang sudah terbukti lewat kode booking + kontak, mematikan tautan yang beredar.
+      await page.getByRole("button", { name: "Matikan tautan lama" }).click();
+      await periksaTampilan(page, "konfirmasi mematikan tautan");
+      await page.getByRole("button", { name: "Ya, matikan tautan lama" }).click();
+      await tungguPemberitahuan(page, /Tautan lama sudah dimatikan/);
+      await halaman.goto(tautan!);
+      await expect(halaman).toHaveURL(/\/cek-pesanan\?tautan=tidak-berlaku$/);
+      // Peramban yang tadi masuk lewat tautan ikut kehilangan akses; pemesan tidak, dan tiketnya tetap berlaku.
+      await halaman.goto(`/pesanan/${kodeTamu}`);
+      await expect(halaman.getByRole("heading", { level: 1, name: "Buka pesanan" })).toBeVisible();
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1, name: "E-tiket Anda" })).toBeVisible();
+      expect(await statusTiket(kodeTamu)).toEqual(["3A:terjual", "3B:terjual"]);
     } finally {
       await lain.close();
     }
