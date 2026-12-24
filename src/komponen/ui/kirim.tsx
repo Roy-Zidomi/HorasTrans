@@ -3,7 +3,7 @@
 import { unstable_rethrow } from "next/navigation";
 import { useCallback, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import type { GalatKolom } from "@/lib/galat";
-import type { HasilAksi } from "@/lib/hasil";
+import type { GagalAksi, HasilAksi } from "@/lib/hasil";
 import { Catatan } from "./status";
 
 /**
@@ -13,7 +13,7 @@ import { Catatan } from "./status";
  */
 export function useKirim<M, D>(
   aksi: (masukan: M) => Promise<HasilAksi<D>>,
-  opsi: { onBerhasil?: (data: D, pesan?: string) => void } = {},
+  opsi: { onBerhasil?: (data: D, pesan?: string) => void; /** Dipanggil setelah server menolak, misalnya untuk memuat ulang data yang sudah berubah. */ onGagal?: (hasil: GagalAksi) => void } = {},
 ) {
   const [tunda, mulai] = useTransition();
   const [galat, setGalat] = useState<GalatKolom>({});
@@ -21,6 +21,7 @@ export function useKirim<M, D>(
   const refForm = useRef<HTMLFormElement>(null);
   const perluFokus = useRef(false);
   const onBerhasil = opsi.onBerhasil;
+  const onGagal = opsi.onGagal;
 
   // Fokus dipindahkan di dalam render yang menampilkan galatnya, bukan dengan menunggu satu
   // bingkai: bingkai bisa datang sebelum React selesai merender, dan saat itu belum ada isian
@@ -53,9 +54,10 @@ export function useKirim<M, D>(
         perluFokus.current = true;
         setGalat(hasil.kolom ?? {});
         setPesan(hasil.pesan);
+        onGagal?.(hasil);
       });
     },
-    [aksi, onBerhasil],
+    [aksi, onBerhasil, onGagal],
   );
 
   const bersihkan = useCallback(() => {
