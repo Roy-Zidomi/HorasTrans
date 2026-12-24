@@ -5,6 +5,7 @@ import { peranPengguna, type Peran } from "@/db/skema";
 import { ipDariTerusan } from "@/lib/ip";
 import { tukarTantangan } from "@/server/auth/masuk";
 import { akunDariGoogle, googleAktif, masukGoogle, tukarBuktiMasuk } from "@/server/auth/penumpang";
+import { log } from "@/server/log";
 
 /** Sesi berumur satu giliran kerja. Berlaku juga untuk penumpang. */
 const JAM_SESI = 12;
@@ -27,6 +28,19 @@ function ipDari(permintaan: Request): string | null {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt", maxAge: JAM_SESI * 60 * 60 },
   pages: { signIn: "/masuk", error: "/masuk" },
+  // Auth.js mencetak galatnya sendiri ke console, lengkap dengan `cause` dan `details`. Di sini
+  // galat itu masuk log terstruktur yang menyaring data pribadi (src/server/log.ts).
+  logger: {
+    error(galat) {
+      // Cookie sesi yang rusak atau kedaluwarsa dan login yang ditolak adalah ulah pengunjung, bukan gangguan server.
+      const ulahPengunjung = ["JWTSessionError", "CredentialsSignin", "AccessDenied", "MissingCSRF", "InvalidCheck", "OAuthCallbackError"].includes(galat.name);
+      log[ulahPengunjung ? "waspada" : "galat"]("auth.galat", "Auth.js menolak atau gagal memproses permintaan", { jenis: galat.name }, galat);
+    },
+    warn(kode) {
+      log.waspada("auth.peringatan", `peringatan Auth.js: ${kode}`);
+    },
+    debug() {},
+  },
   providers: [
     Credentials({
       id: "tantangan",

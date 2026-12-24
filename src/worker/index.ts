@@ -31,10 +31,12 @@ import { bersihkanTantangan } from "@/server/auth/masuk";
 import { cekPembayaranTertunda, lepasKunciKedaluwarsa } from "@/server/layanan/pembayaran";
 import { antrekanPengingat, prosesAntrean } from "@/server/layanan/pengiriman";
 import { perpanjangSemuaJadwal } from "@/server/layanan/perjalanan";
-import { aturSumberLog, log } from "@/server/log";
+import { aturSumberLog, log, pasangPenjagaKonsol } from "@/server/log";
 import { catatDetak, laporkan, periksaArsipWal, rapikanDetak, teruskanPeringatan } from "@/server/pemantauan";
 
 aturSumberLog("worker");
+// Apa pun yang dicetak pustaka lewat console ikut disaring (src/server/log.ts).
+pasangPenjagaKonsol();
 
 /** `jalankan` mengembalikan ringkasan untuk dicatat, atau null bila tidak ada yang dikerjakan. */
 type Tugas = { nama: string; tiapDetik: number; jalankan: () => Promise<string | null> };

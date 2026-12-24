@@ -7,6 +7,17 @@
  */
 import type { Instrumentation } from "next";
 
+/**
+ * Dipanggil sekali saat server mulai, sebelum permintaan pertama. Di produksi, semua yang dicetak
+ * lewat `console` (galat Next.js, pustaka) dialihkan ke log terstruktur yang menyaring data pribadi.
+ * Saat pengembangan keluaran `next dev` dibiarkan apa adanya supaya tetap terbaca.
+ */
+export async function register(): Promise<void> {
+  if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NODE_ENV !== "production") return;
+  const { pasangPenjagaKonsol } = await import("./server/log");
+  pasangPenjagaKonsol();
+}
+
 export const onRequestError: Instrumentation.onRequestError = async (galat, permintaan, konteks) => {
   if (process.env.NEXT_RUNTIME && process.env.NEXT_RUNTIME !== "nodejs") return;
   try {
