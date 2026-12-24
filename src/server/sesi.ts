@@ -7,11 +7,12 @@ import { cache } from "react";
 import { auth } from "@/auth";
 import { db } from "@/db/klien";
 import { pengguna } from "@/db/skema";
+import { ipDariTerusan } from "@/lib/ip";
 import { punyaIzin, type Aktor, type Izin } from "./izin";
 
+/** Alamat pengunjung menurut proxy milik sendiri; null bila tidak diketahui (lihat src/lib/ip.ts). */
 export async function alamatIp(): Promise<string | null> {
-  const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip");
+  return ipDariTerusan((await headers()).get("x-forwarded-for"));
 }
 
 /**

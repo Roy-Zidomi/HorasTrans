@@ -6,8 +6,12 @@
 {$DOMAIN} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
-	# Alamat pengunjung diteruskan ke aplikasi untuk pembatasan percobaan (Aturan 9).
-	reverse_proxy web:3000
+	# Alamat pengunjung diteruskan ke aplikasi untuk pembatasan percobaan (Aturan 9). Kepala
+	# X-Forwarded-For dari pengunjung dibuang dan diganti alamat yang benar-benar tersambung,
+	# supaya tidak bisa dikarang. Bila ada CDN di depan Caddy, lihat JUMLAH_PROXY_TEPERCAYA.
+	reverse_proxy web:3000 {
+		header_up X-Forwarded-For {remote_host}
+	}
 	log {
 		output stdout
 		format json

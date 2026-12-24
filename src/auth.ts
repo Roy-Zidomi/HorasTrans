@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import { peranPengguna, type Peran } from "@/db/skema";
+import { ipDariTerusan } from "@/lib/ip";
 import { tukarTantangan } from "@/server/auth/masuk";
 import { akunDariGoogle, googleAktif, masukGoogle, tukarBuktiMasuk } from "@/server/auth/penumpang";
 
@@ -13,8 +14,7 @@ function sebagaiPeran(nilai: unknown): Peran | undefined {
 }
 
 function ipDari(permintaan: Request): string | null {
-  const terusan = permintaan.headers.get("x-forwarded-for");
-  return terusan?.split(",")[0]?.trim() || permintaan.headers.get("x-real-ip");
+  return ipDariTerusan(permintaan.headers.get("x-forwarded-for"));
 }
 
 /**
