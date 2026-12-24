@@ -1,10 +1,11 @@
 /**
- * Skema basis data: Tahap 1 (Fondasi) dan Tahap 2 (Penjualan web).
+ * Skema basis data: Tahap 1 (Fondasi), Tahap 2 (Penjualan web), dan Tahap 3 (Operasional).
  *
  * Nama tabel dan kolom memakai istilah PRD (bahasa Indonesia) supaya data bisa
  * dibaca langsung oleh tim PO. Batasan yang tidak bisa dinyatakan Drizzle
  * (exclusion constraint, trigger) ada di migrasi SQL mentah:
- * drizzle/0001_batasan_khusus.sql dan drizzle/0003_batasan_penjualan.sql.
+ * drizzle/0001_batasan_khusus.sql, drizzle/0003_batasan_penjualan.sql, dan
+ * drizzle/0005_batasan_operasional.sql.
  *
  * Aturan umum:
  * - Uang: integer rupiah (tanpa pecahan).
@@ -377,11 +378,20 @@ export const perjalanan = pgTable(
     berangkatPada: waktu("berangkat_pada").notNull(),
     tibaPada: waktu("tiba_pada").notNull(),
     status: statusPerjalanan("status").notNull().default("terjadwal"),
+    /**
+     * Bus diganti dengan tangan lewat fitur ganti bus (O-05). Pembangkit perjalanan tidak
+     * mengembalikannya ke bus menurut giliran jadwal.
+     */
+    busManual: boolean("bus_manual").notNull().default(false),
+    dibatalkanPada: waktu("dibatalkan_pada"),
+    /** Alasan pembatalan oleh PO, disampaikan ke penumpang. */
+    alasanBatal: text("alasan_batal"),
     ...cap,
   },
   (t) => [
     unique("perjalanan_jadwal_tanggal_unik").on(t.jadwalId, t.tanggal),
     check("perjalanan_waktu_sah", sql`tiba_pada > berangkat_pada`),
+    check("perjalanan_batal_beralasan", sql`dibatalkan_pada IS NULL OR (status = 'dibatalkan' AND alasan_batal IS NOT NULL)`),
     index("perjalanan_tanggal_idx").on(t.tanggal),
     index("perjalanan_rute_tanggal_idx").on(t.ruteId, t.tanggal),
     index("perjalanan_bus_idx").on(t.busId, t.berangkatPada),
@@ -411,6 +421,26 @@ export const perjalananKota = pgTable(
   ],
 );
 
+/**
+ * Kru yang ditugaskan ke satu perjalanan (O-04). Ditetapkan admin dengan tangan; penjadwalan
+ * kru otomatis ada di kolom "Ditunda" PRD. Kru hanya bisa membuka manifes dan memindai tiket
+ * pada perjalanan yang punya baris di sini untuk akunnya.
+ */
+export const penugasanKru = pgTable(
+  "penugasan_kru",
+  {
+    perjalananId: integer("perjalanan_id")
+      .notNull()
+      .references(() => perjalanan.id, { onDelete: "cascade" }),
+    penggunaId: uuid("pengguna_id")
+      .notNull()
+      .references(() => pengguna.id, { onDelete: "cascade" }),
+    ditugaskanOleh: uuid("ditugaskan_oleh").references(() => pengguna.id, { onDelete: "set null" }),
+    dibuatPada: waktu("dibuat_pada").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.perjalananId, t.penggunaId] }), index("penugasan_kru_pengguna_idx").on(t.penggunaId)],
+);
+
 // ---------------------------------------------------------------------------
 // Pesanan
 // ---------------------------------------------------------------------------
@@ -437,8 +467,11 @@ export const pesanan = pgTable(
     kanal: kanalPesanan("kanal").notNull().default("web"),
     /** Kosong bila dipesan sebagai tamu. */
     penggunaId: uuid("pengguna_id").references(() => pengguna.id, { onDelete: "restrict" }),
+    /** Petugas loket yang menjual; hanya untuk kanal loket (O-03). */
+    petugasId: uuid("petugas_id").references(() => pengguna.id, { onDelete: "restrict" }),
     namaPemesan: text("nama_pemesan").notNull(),
-    email: text("email").notNull(),
+    /** Wajib untuk pesanan web (Aturan 8). Pembeli di loket boleh tidak punya email. */
+    email: text("email"),
     /** Format E.164. */
     telepon: text("telepon").notNull(),
     perjalananId: integer("perjalanan_id")
@@ -478,6 +511,8 @@ export const pesanan = pgTable(
     unique("pesanan_ruas_unik").on(t.id, t.perjalananId, t.urutanNaik, t.urutanTurun),
     check("pesanan_kode_sah", sql`kode_booking ~ '^[A-HJ-KM-NP-Z2-9]{6,10}$'`),
     check("pesanan_email_huruf_kecil", sql`email = lower(btrim(email))`),
+    check("pesanan_web_beremail", sql`kanal <> 'web' OR email IS NOT NULL`),
+    check("pesanan_loket_berpetugas", sql`(kanal = 'loket') = (petugas_id IS NOT NULL)`),
     check("pesanan_telepon_sah", sql`telepon ~ '^\\+[1-9][0-9]{7,14}$'`),
     check("pesanan_ruas_sah", sql`urutan_naik >= 0 AND urutan_turun > urutan_naik`),
     check("pesanan_uang_sah", sql`subtotal > 0 AND biaya_layanan >= 0 AND total = subtotal + biaya_layanan`),
@@ -493,6 +528,7 @@ export const pesanan = pgTable(
     }).onDelete("restrict"),
     index("pesanan_pengguna_idx").on(t.penggunaId, t.dibuatPada),
     index("pesanan_perjalanan_idx").on(t.perjalananId),
+    index("pesanan_petugas_idx").on(t.petugasId, t.dibuatPada).where(sql`petugas_id IS NOT NULL`),
     // Pesanan belum dibayar: dicari worker (lepas kunci) dan pembatas per kontak serta per perangkat.
     index("pesanan_menunggu_batas_idx").on(t.batasBayarPada).where(sql`status = 'menunggu_bayar'`),
     index("pesanan_menunggu_email_idx").on(t.email).where(sql`status = 'menunggu_bayar'`),
@@ -523,6 +559,8 @@ export const peristiwaPesanan = pgTable(
 // ---------------------------------------------------------------------------
 
 export const statusTiket = pgEnum("status_tiket", ["terkunci", "terjual", "kedaluwarsa", "dibatalkan"]);
+/** Kotak "Naik bus" dan "Tidak hadir" pada diagram PRD: keadaan per tiket di hari keberangkatan (O-04). */
+export const statusNaik = pgEnum("status_naik", ["belum", "naik", "tidak_hadir"]);
 
 /**
  * Satu baris per kursi per penumpang.
@@ -530,7 +568,8 @@ export const statusTiket = pgEnum("status_tiket", ["terkunci", "terjual", "kedal
  * Batasan utama (di migrasi SQL mentah):
  * - untuk status terkunci dan terjual, tidak boleh ada dua baris dengan perjalanan dan
  *   kursi yang sama yang ruasnya tumpang tindih (Aturan 1);
- * - status hanya bisa menjadi terjual bila pesanannya punya pembayaran lunas (Aturan 3).
+ * - status hanya bisa menjadi terjual bila pesanannya punya pembayaran lunas (Aturan 3);
+ * - status naik hanya bisa menjadi "naik" untuk tiket terjual (O-04).
  */
 export const tiket = pgTable(
   "tiket",
@@ -556,10 +595,14 @@ export const tiket = pgTable(
     /** Batas kunci kursi. Wajib ada selama status terkunci. */
     kunciKedaluwarsaPada: waktu("kunci_kedaluwarsa_pada"),
     terbitPada: waktu("terbit_pada"),
+    statusNaik: statusNaik("status_naik").notNull().default("belum"),
+    /** Saat tiket dipindai atau ditandai naik oleh kru. */
+    naikPada: waktu("naik_pada"),
     ...cap,
   },
   (t) => [
     check("tiket_ruas_sah", sql`urutan_naik >= 0 AND urutan_turun > urutan_naik`),
+    check("tiket_naik_berwaktu", sql`status_naik <> 'naik' OR naik_pada IS NOT NULL`),
     check("tiket_nomor_kursi_sah", sql`nomor_kursi = upper(btrim(nomor_kursi)) AND char_length(nomor_kursi) BETWEEN 1 AND 4`),
     check("tiket_nama_sah", sql`nama_penumpang = btrim(nama_penumpang) AND char_length(nama_penumpang) BETWEEN 2 AND 80`),
     check("tiket_harga_sah", sql`harga > 0`),
@@ -588,6 +631,37 @@ export const tiket = pgTable(
     index("tiket_pesanan_idx").on(t.pesananId),
     index("tiket_perjalanan_status_idx").on(t.perjalananId, t.status),
     index("tiket_kunci_idx").on(t.kunciKedaluwarsaPada).where(sql`status = 'terkunci'`),
+  ],
+);
+
+/**
+ * Catatan setiap pemindaian QR dan penandaan dengan tangan oleh kru (O-04), termasuk yang
+ * ditolak beserta alasannya. Hanya bisa ditambah (trigger di migrasi SQL).
+ */
+export const pindai = pgTable(
+  "pindai",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    perjalananId: integer("perjalanan_id")
+      .notNull()
+      .references(() => perjalanan.id, { onDelete: "cascade" }),
+    /** Kosong bila QR tidak dikenali. */
+    tiketId: uuid("tiket_id").references(() => tiket.id, { onDelete: "set null" }),
+    kruId: uuid("kru_id").references(() => pengguna.id, { onDelete: "set null" }),
+    /** qr atau manual. */
+    cara: text("cara").notNull(),
+    /** naik, ditolak, tidak_hadir, atau batal_tanda. */
+    hasil: text("hasil").notNull(),
+    /** Untuk hasil ditolak: tidak_dikenal, salah_perjalanan, sudah_dipakai, tiket_dibatalkan, belum_dibayar, perjalanan_dibatalkan. */
+    alasan: text("alasan"),
+    waktu: waktu("waktu").notNull().defaultNow(),
+  },
+  (t) => [
+    check("pindai_cara_sah", sql`cara IN ('qr', 'manual')`),
+    check("pindai_hasil_sah", sql`hasil IN ('naik', 'ditolak', 'tidak_hadir', 'batal_tanda')`),
+    check("pindai_tolak_beralasan", sql`(hasil = 'ditolak') = (alasan IS NOT NULL)`),
+    index("pindai_perjalanan_idx").on(t.perjalananId, t.waktu),
+    index("pindai_tiket_idx").on(t.tiketId),
   ],
 );
 
@@ -632,6 +706,8 @@ export const pembayaran = pgTable(
     /** Cek status terakhir ke gateway, untuk mengatur jarak antar pemeriksaan. */
     diperiksaPada: waktu("diperiksa_pada"),
     jumlahPeriksa: integer("jumlah_periksa").notNull().default(0),
+    /** Petugas loket yang mencatat uang tunai (Aturan 3). Kosong untuk pembayaran lewat gateway. */
+    petugasId: uuid("petugas_id").references(() => pengguna.id, { onDelete: "restrict" }),
     ...cap,
   },
   (t) => [
@@ -640,7 +716,12 @@ export const pembayaran = pgTable(
     uniqueIndex("pembayaran_satu_menunggu").on(t.pesananId).where(sql`status = 'menunggu'`),
     check("pembayaran_nilai_sah", sql`nilai > 0`),
     check("pembayaran_lunas_berwaktu", sql`status <> 'lunas' OR (lunas_pada IS NOT NULL AND sumber_konfirmasi IS NOT NULL)`),
+    // Uang tunai hanya dicatat loket, selalu atas nama petugasnya; gateway tidak pernah mencatat tunai.
+    check("pembayaran_tunai_loket", sql`(metode = 'tunai') = (penyedia = 'loket') AND (penyedia = 'loket') = (petugas_id IS NOT NULL)`),
+    check("pembayaran_sumber_loket", sql`(sumber_konfirmasi = 'loket') IS NOT TRUE OR penyedia = 'loket'`),
     index("pembayaran_pesanan_idx").on(t.pesananId),
+    index("pembayaran_lunas_idx").on(t.lunasPada).where(sql`status = 'lunas'`),
+    index("pembayaran_petugas_idx").on(t.petugasId, t.lunasPada).where(sql`petugas_id IS NOT NULL`),
     index("pembayaran_menunggu_idx").on(t.diperiksaPada).where(sql`status = 'menunggu'`),
   ],
 );
@@ -671,11 +752,17 @@ export const notifikasiPembayaran = pgTable(
 
 export const alasanRefund = pgEnum("alasan_refund", ["dibatalkan_penumpang", "dana_terlambat", "bayar_ganda", "dibatalkan_po"]);
 export const statusRefund = pgEnum("status_refund", ["menunggu", "diproses", "selesai", "gagal"]);
+/** Cara dana dikembalikan, dicatat Keuangan saat refund diselesaikan (O-07). */
+export const saluranRefund = pgEnum("saluran_refund", ["transfer_bank", "tunai", "gateway"]);
 
 /**
- * Dana yang harus dikembalikan. Tahap 2 hanya menandai; pengiriman dananya dikerjakan
- * Keuangan di Tahap 3 (O-07). Satu pembayaran paling banyak punya satu refund,
- * sehingga notifikasi ganda tidak bisa membuat dua refund.
+ * Dana yang harus dikembalikan. Sistem menandai; Keuangan mengirim dananya dan mencatat
+ * salurannya (O-07).
+ *
+ * Refund otomatis (dana terlambat, bayar ganda) paling banyak satu per pembayaran, sehingga
+ * notifikasi ganda tidak bisa membuat dua refund. Refund lain boleh lebih dari satu per
+ * pembayaran (misalnya satu tiket direfund PO setelah ganti bus, lalu sisanya dibatalkan
+ * penumpang); trigger di migrasi SQL menjaga jumlahnya tidak melebihi nilai pembayaran.
  */
 export const refund = pgTable(
   "refund",
@@ -687,6 +774,8 @@ export const refund = pgTable(
     pembayaranId: uuid("pembayaran_id")
       .notNull()
       .references(() => pembayaran.id, { onDelete: "restrict" }),
+    /** Tiket yang direfund, bila refund hanya untuk satu tiket (ganti bus). Kosong bila untuk seluruh pesanan. */
+    tiketId: uuid("tiket_id").references(() => tiket.id, { onDelete: "restrict" }),
     alasan: alasanRefund("alasan").notNull(),
     /** Dasar hitungan: jumlah harga tiket, atau seluruh dana untuk refund 100%. */
     dasar: integer("dasar").notNull(),
@@ -694,26 +783,34 @@ export const refund = pgTable(
     nilai: integer("nilai").notNull(),
     status: statusRefund("status").notNull().default("menunggu"),
     catatan: text("catatan"),
+    saluran: saluranRefund("saluran"),
+    /** Nomor bukti transfer, kuitansi, atau id refund di gateway. */
+    referensiBukti: text("referensi_bukti"),
+    diprosesOleh: uuid("diproses_oleh").references(() => pengguna.id, { onDelete: "set null" }),
     diselesaikanPada: waktu("diselesaikan_pada"),
     ...cap,
   },
   (t) => [
-    unique("refund_pembayaran_unik").on(t.pembayaranId),
+    uniqueIndex("refund_otomatis_unik").on(t.pembayaranId).where(sql`alasan IN ('dana_terlambat', 'bayar_ganda')`),
     check("refund_nilai_sah", sql`persen BETWEEN 0 AND 100 AND dasar >= 0 AND nilai >= 0 AND nilai <= dasar`),
+    check("refund_selesai_lengkap", sql`status <> 'selesai' OR (saluran IS NOT NULL AND diselesaikan_pada IS NOT NULL)`),
+    index("refund_pembayaran_idx").on(t.pembayaranId),
+    index("refund_selesai_idx").on(t.diselesaikanPada).where(sql`status = 'selesai'`),
     index("refund_pesanan_idx").on(t.pesananId),
     index("refund_status_idx").on(t.status),
   ],
 );
 
 // ---------------------------------------------------------------------------
-// Pengiriman e-tiket
+// Pengiriman e-tiket dan pemberitahuan
 // ---------------------------------------------------------------------------
 
 export const kanalPengiriman = pgEnum("kanal_pengiriman", ["email", "whatsapp", "sms"]);
 export const statusPengiriman = pgEnum("status_pengiriman", ["antre", "terkirim", "gagal"]);
 
 /**
- * Satu baris per pesan yang harus sampai. Tiap kanal berdiri sendiri: kegagalan satu
+ * Satu baris per pesan yang harus sampai: e-tiket dan pemberitahuan ke penumpang.
+ * Tiap kanal berdiri sendiri: kegagalan satu
  * kanal tidak menahan kanal lain (PRD "Pengiriman tiket"). SMS dibuat sebagai cadangan
  * ketika WhatsApp gagal.
  */
@@ -725,6 +822,13 @@ export const pengiriman = pgTable(
       .notNull()
       .references(() => pesanan.id, { onDelete: "cascade" }),
     kanal: kanalPengiriman("kanal").notNull(),
+    /**
+     * Isi pesannya: tiket (e-tiket), atau pemberitahuan perubahan (O-05, O-07):
+     * bus_diganti, kursi_diganti, perjalanan_batal, refund_po, refund_selesai.
+     */
+    jenis: text("jenis").notNull().default("tiket"),
+    /** Bahan isi pemberitahuan, misalnya nomor polisi bus lama dan baru. Tanpa data pribadi. */
+    data: jsonb("data").$type<Record<string, string | number | null> | null>(),
     /** otomatis (setelah lunas), kirim_ulang (diminta penumpang), atau cadangan (SMS pengganti WhatsApp). */
     pemicu: text("pemicu").notNull().default("otomatis"),
     tujuan: text("tujuan").notNull(),
@@ -738,6 +842,52 @@ export const pengiriman = pgTable(
     ...cap,
   },
   (t) => [index("pengiriman_pesanan_idx").on(t.pesananId), index("pengiriman_antre_idx").on(t.cobaBerikutPada).where(sql`status = 'antre'`)],
+);
+
+// ---------------------------------------------------------------------------
+// Kas loket dan rekonsiliasi harian (O-07)
+// ---------------------------------------------------------------------------
+
+/**
+ * Uang tunai hasil penjualan loket yang diterima Keuangan dari seorang petugas, untuk satu
+ * tanggal penjualan (WIB). Dibandingkan dengan pembayaran tunai yang dicatat sistem.
+ */
+export const setoranKas = pgTable(
+  "setoran_kas",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    petugasId: uuid("petugas_id")
+      .notNull()
+      .references(() => pengguna.id, { onDelete: "restrict" }),
+    /** Tanggal penjualan yang disetor (WIB), bukan tanggal uangnya diserahkan. */
+    tanggal: date("tanggal", { mode: "string" }).notNull(),
+    nilai: integer("nilai").notNull(),
+    catatan: text("catatan"),
+    dicatatOleh: uuid("dicatat_oleh").references(() => pengguna.id, { onDelete: "set null" }),
+    dibuatPada: waktu("dibuat_pada").notNull().defaultNow(),
+  },
+  (t) => [check("setoran_kas_nilai_sah", sql`nilai > 0`), index("setoran_kas_tanggal_idx").on(t.tanggal, t.petugasId)],
+);
+
+/**
+ * Penutupan rekonsiliasi satu hari (WIB). Hari ditutup setelah uang di gateway, kas loket,
+ * dan sistem dibandingkan; selisih yang tersisa wajib diberi penjelasan (PRD "Tujuan":
+ * selisih yang belum dijelaskan Rp0).
+ */
+export const rekonsiliasiHarian = pgTable(
+  "rekonsiliasi_harian",
+  {
+    tanggal: date("tanggal", { mode: "string" }).primaryKey(),
+    /** Selisih saat ditutup, rupiah: sistem dikurangi gateway, dan sistem dikurangi setoran kas. */
+    selisihGateway: integer("selisih_gateway").notNull(),
+    selisihKas: integer("selisih_kas").notNull(),
+    penjelasan: text("penjelasan"),
+    /** Angka-angka pokok saat ditutup, supaya laporan lama tidak berubah bila data dikoreksi. */
+    ringkasan: jsonb("ringkasan").$type<Record<string, number>>().notNull(),
+    ditutupOleh: uuid("ditutup_oleh").references(() => pengguna.id, { onDelete: "set null" }),
+    ditutupPada: waktu("ditutup_pada").notNull().defaultNow(),
+  },
+  () => [check("rekonsiliasi_selisih_dijelaskan", sql`(selisih_gateway = 0 AND selisih_kas = 0) OR char_length(btrim(coalesce(penjelasan, ''))) >= 10`)],
 );
 
 // ---------------------------------------------------------------------------
@@ -925,3 +1075,8 @@ export type KanalPengiriman = (typeof kanalPengiriman.enumValues)[number];
 export type Tarif = typeof tarif.$inferSelect;
 export type AturanLayanan = typeof aturanLayanan.$inferSelect;
 export type LogAudit = typeof logAudit.$inferSelect;
+export type StatusNaik = (typeof statusNaik.enumValues)[number];
+export type StatusRefund = (typeof statusRefund.enumValues)[number];
+export type SaluranRefund = (typeof saluranRefund.enumValues)[number];
+export type SetoranKas = typeof setoranKas.$inferSelect;
+export type RekonsiliasiHarian = typeof rekonsiliasiHarian.$inferSelect;

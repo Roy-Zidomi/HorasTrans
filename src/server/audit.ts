@@ -2,7 +2,7 @@ import type { DbAtauTx } from "@/db/klien";
 import { logAudit } from "@/db/skema";
 import type { Aktor } from "./izin";
 
-export const AKSI_AUDIT = ["tambah", "ubah", "hapus", "nonaktifkan", "aktifkan", "masuk", "masuk_gagal", "keamanan"] as const;
+export const AKSI_AUDIT = ["tambah", "ubah", "hapus", "nonaktifkan", "aktifkan", "masuk", "masuk_gagal", "keamanan", "batalkan"] as const;
 export type AksiAudit = (typeof AKSI_AUDIT)[number];
 
 export const ENTITAS_AUDIT = [
@@ -16,6 +16,13 @@ export const ENTITAS_AUDIT = [
   "tarif",
   "akun",
   "aturan_layanan",
+  "perjalanan",
+  "penugasan_kru",
+  "pesanan",
+  "tiket",
+  "refund",
+  "setoran_kas",
+  "rekonsiliasi",
 ] as const;
 export type EntitasAudit = (typeof ENTITAS_AUDIT)[number];
 
@@ -28,6 +35,7 @@ export const LABEL_AKSI: Record<AksiAudit, string> = {
   masuk: "Masuk",
   masuk_gagal: "Gagal masuk",
   keamanan: "Keamanan akun",
+  batalkan: "Batalkan",
 };
 
 export const LABEL_ENTITAS: Record<EntitasAudit, string> = {
@@ -41,6 +49,13 @@ export const LABEL_ENTITAS: Record<EntitasAudit, string> = {
   tarif: "Tarif",
   akun: "Akun",
   aturan_layanan: "Aturan layanan",
+  perjalanan: "Perjalanan",
+  penugasan_kru: "Penugasan kru",
+  pesanan: "Pesanan",
+  tiket: "Tiket",
+  refund: "Refund",
+  setoran_kas: "Setoran kas",
+  rekonsiliasi: "Rekonsiliasi",
 };
 
 export type EntriAudit = {

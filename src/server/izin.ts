@@ -13,7 +13,9 @@ export type Aktor = {
 
 /**
  * Satu-satunya tempat yang memetakan izin ke peran (PRD "Pengguna dan peran").
- * Tahap berikutnya menambah izin loket, kru, dan keuangan di sini.
+ *
+ * Izin kru (manifes dan pindai) masih disempitkan lagi di layanan: kru hanya untuk perjalanan
+ * yang ditugaskan kepadanya, dan petugas loket hanya melihat penjualannya sendiri.
  */
 export const IZIN = {
   /** Masuk ke area staf. */
@@ -28,6 +30,16 @@ export const IZIN = {
   "aturan:ubah": ["admin"],
   /** Melihat log audit. */
   "audit:lihat": ["admin"],
+  /** O-03: menjual tiket tunai di loket dan mencetaknya. Admin menambah pesanan lewat layar yang sama (PRD "Panel admin"). */
+  "loket:jual": ["loket", "admin"],
+  /** O-04: membuka manifes. Kru: hanya perjalanan yang ditugaskan kepadanya. */
+  "manifes:lihat": ["kru", "admin"],
+  /** O-04: memindai tiket dan menandai penumpang naik atau tidak hadir, pada perjalanan yang ditugaskan. */
+  "tiket:pindai": ["kru"],
+  /** O-05: ganti bus, batalkan perjalanan, tetapkan kursi pengganti, dan tugaskan kru. */
+  "perjalanan:kelola": ["admin"],
+  /** O-07: transaksi, refund, setoran kas, dan rekonsiliasi harian. */
+  "keuangan:kelola": ["keuangan"],
 } as const satisfies Record<string, readonly Peran[]>;
 
 export type Izin = keyof typeof IZIN;

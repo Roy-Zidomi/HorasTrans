@@ -70,6 +70,7 @@ export async function sudahBerisi(db: Db): Promise<boolean> {
 export async function kosongkanSemua(db: Db): Promise<void> {
   await db.execute(sql`
     TRUNCATE TABLE
+      pindai, penugasan_kru, setoran_kas, rekonsiliasi_harian,
       pengiriman, refund, notifikasi_pembayaran, pembayaran, peristiwa_pesanan, tiket, pesanan,
       gateway_tiruan, pesan_tiruan,
       perjalanan_kota, perjalanan, jadwal_bus, jadwal, tarif, masa_jual_khusus,
