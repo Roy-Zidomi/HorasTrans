@@ -120,6 +120,15 @@ Migrasi `drizzle/0006_kesiapan_rilis.sql`.
 | `peringatan` | Peringatan sistem: jenis, kunci, tingkat, ringkasan tanpa data pribadi, hitungan, pertama dan terakhir terjadi, siapa yang menangani | Satu peringatan terbuka per jenis dan kunci (`peringatan_terbuka_unik`) |
 | `detak_worker` | Kapan tiap tugas worker terakhir selesai atau gagal; juga cadangan dasar | |
 
+### Sesudah audit
+
+Migrasi `drizzle/0008_pesanan_staf.sql` dan `drizzle/0009_gateway_dikembalikan.sql`.
+
+| Tabel | Isi utama | Batasan penting |
+| --- | --- | --- |
+| `pesanan` (ditambah kolom) | `jadwal_diubah_pada`: saat admin mengubah jam berangkat perjalanannya; selama terisi dan bus belum berangkat, pembatalan mendapat refund 100% | |
+| `pembayaran` (ditambah kolom) | `dikembalikan_gateway_pada`: saat gateway pertama kali melaporkan dananya dikembalikan (refund atau chargeback) | Status pembayaran tetap `lunas` |
+
 ## 2. Struktur folder
 
 ```
@@ -297,6 +306,17 @@ Worker bertambah tiga tugas: `pengingat` (tiap 5 menit), `teruskan-peringatan` (
 
 Berkas rilis: `Dockerfile`, `deploy/docker-compose.produksi.yml`, `deploy/Caddyfile`, `deploy/env.produksi.contoh`, `deploy/cadangan/*.sh`. Dokumen: [RILIS.md](RILIS.md), [CADANGAN.md](CADANGAN.md), [DAFTAR-PERIKSA-RILIS.md](DAFTAR-PERIKSA-RILIS.md), [panduan/](panduan/).
 
+### Sesudah audit
+
+| Alamat | Isi | Izin |
+| --- | --- | --- |
+| `/admin/pesanan` | Semua pesanan: cari kode booking, nama, email, atau telepon; saring tanggal berangkat, status, dan kanal | `pesanan:kelola` |
+| `/admin/pesanan/[kode]` | Rincian, tiket, riwayat; ubah kontak pemesan, ubah nama penumpang, batalkan dengan alasan dan nilai refund yang tampil lebih dulu | `pesanan:kelola` |
+| `/admin/pesanan/[kode]/pindah` | Pindah jadwal: pilih tanggal, keberangkatan bertarif sama, lalu kursi baru | `pesanan:kelola` |
+| `/admin/perjalanan/[id]` (ditambah) | "Ubah jam berangkat" untuk perjalanan yang sudah bertiket | `perjalanan:kelola` |
+
+Skrip baru: `npm run uji:log-caddy` (penyaring log akses Caddy, butuh Docker).
+
 ## 4. Pertentangan dan celah di PRD
 
 ### Pertentangan PRD dengan prompt
@@ -370,6 +390,15 @@ Dari Tahap 4:
 50. **(aturan bisnis) Siapa yang memutuskan saat tanpa sinyal.** Ponsel kru memutuskan boleh naik dari manifes yang tersimpan; server memeriksa ulang saat tersambung. Akibatnya: tiket yang dibatalkan setelah manifes disimpan bisa dipakai naik, dan dua ponsel tanpa sinyal bisa sama-sama mengizinkan tiket yang sama. Keduanya dilaporkan kepada kru sebagai "perlu dilihat" setelah sinkron, tetapi penumpangnya sudah di dalam bus. Tiket yang dibeli setelah manifes disimpan ditolak ponsel sampai manifes diperbarui. Pilihan lain yang lebih ketat: tanpa sinyal hanya mencatat, tidak memutuskan.
 51. **(aturan bisnis) Data penumpang di ponsel kru.** Nama, kursi, serta kota naik dan turun tersimpan di ponsel kru sampai jendela pindai berakhir (12 jam setelah bus tiba), dan dihapus lebih cepat saat kru keluar dari akunnya (K-386). Token QR, nomor telepon, email, dan kode booking tidak ikut. Selama masih tersimpan, siapa pun yang memegang ponsel itu dan membuka perambannya bisa melihat daftar tersebut, karena tanpa sinyal ponsel tidak bisa menanyakan sesi ke server.
 52. **Saluran jaga, pemantau luar, dan salinan cadangan di luar server.** Peringatan sistem bisa diteruskan ke satu alamat webhook; siapa yang menerimanya dan di layanan apa belum ditentukan. Arsip cadangan berada di volume server yang sama dengan basis data sampai tujuan salinan di luar server ditentukan; sebelum itu, batas kehilangan data 15 menit tidak berlaku bila servernya sendiri hilang.
+
+53. **(aturan bisnis) Siapa yang boleh mengubah dan membatalkan pesanan.** Hanya admin. Petugas loket tidak bisa membatalkan atau membetulkan pesanan, termasuk yang dijualnya sendiri, karena PRD memberinya hanya "buat pesanan, lihat penjualannya sendiri". Pembatalan oleh admin memakai persen refund yang sama dengan pembatalan oleh penumpang; admin tidak bisa memberi refund di luar aturan.
+54. **(aturan bisnis) Pindah jadwal.** Hanya ke keberangkatan dengan kota naik dan turun yang sama dan tarif per kursi yang sama, sebelum bus berangkat, tanpa biaya. Bila tarifnya berbeda, pesanan dibatalkan (dengan aturan refund biasa) lalu dijual lagi. PRD tidak mengatur selisih harga atau biaya pindah.
+55. **(aturan bisnis) Jam berangkat diubah PO.** Perubahan sekecil apa pun memberi setiap pesanan aktif di perjalanan itu hak refund 100% termasuk biaya layanan, sampai bus berangkat dari kota naik penumpang. Pesanannya tidak dibatalkan otomatis: penumpang yang tidak keberatan cukup datang pada jam baru. Tanggal tidak bisa diubah lewat layar ini; pindah tanggal berarti perjalanan dibatalkan (refund 100%) atau pesanan dipindahkan satu per satu.
+56. **(aturan bisnis) Membatalkan setelah naik.** Pesanan yang salah satu penumpangnya sudah dicatat naik tidak bisa dibatalkan, baik oleh penumpang maupun admin.
+57. **(aturan bisnis) Dana ditarik lewat gateway.** Bila gateway melaporkan dana dikembalikan tanpa refund yang tercatat (misalnya chargeback), tiketnya tetap berlaku sampai admin membatalkan pesanannya. Sistem hanya memberi peringatan dan menampilkan selisihnya di rekonsiliasi.
+58. **(aturan bisnis) Batas sinkron pindai tanpa sinyal.** Pindaian yang baru sampai ke server lebih dari 48 jam setelah jam pemindaian ditutup (60 jam setelah bus tiba) tidak dicatat sebagai naik.
+59. **Masa simpan data penumpang.** Belum ada penghapusan atau penyamaran data lama: nama, email, dan nomor telepon tersimpan selama basis data ada. Usulan untuk diputuskan PO bersama penasihat hukum: berapa lama data pemesan disimpan setelah perjalanan, dan apakah catatan keuangan disimpan lebih lama dengan data pribadi yang disamarkan.
+60. **Enkripsi cadangan dan token QR.** Arsip cadangan memuat seluruh isi basis data tanpa enkripsi dari skripnya; token QR tersimpan apa adanya di tabel tiket. Siapa pun yang memperoleh salinan cadangan memperoleh data penumpang dan bisa membuat QR tiket yang sah. Yang perlu diputuskan: enkripsi disk di server dan enkripsi salinan di luar server, dan siapa yang memegang kuncinya (K-395).
 
 ### Temuan teknis yang memengaruhi tahap berikutnya
 

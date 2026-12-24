@@ -11,3 +11,11 @@ test-results
 playwright-report
 docs
 *.log
+# Tes, skrip latihan, dan konfigurasinya tidak dibutuhkan web, worker, atau migrasi. Tanpa ini image
+# produksi membawa data uji, kunci khusus tes, dan skrip yang bisa mengosongkan basis data.
+tests
+scripts
+playwright.config.ts
+vitest.config.ts
+eslint.config.mjs
+deploy

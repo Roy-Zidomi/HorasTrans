@@ -74,6 +74,8 @@ Urutan ini mengikuti satu tiket dari loket sampai rekonsiliasi. Tiap akun paling
 | Pindai QR | kru | "Pindai tiket", lalu "Nyalakan kamera" dan arahkan ke QR pada lembar tiket atau e-tiket. Memindai QR yang sama lagi ditolak dengan alasan "sudah dipakai". Pemindaian dibuka 6 jam sebelum berangkat |
 | Ganti bus | admin | Di halaman perjalanan: pilih "Bus pengganti", isi alasan, "Ganti bus". Untuk melihat penumpang yang belum mendapat kursi, buat dulu bus dengan denah yang lebih kecil di menu Armada dan jual kursi di baris yang tidak ada di denah itu |
 | Batalkan perjalanan | admin | Di halaman perjalanan: isi "Alasan pembatalan", "Batalkan perjalanan". Semua pesanan lunasnya masuk daftar refund |
+| Ubah atau batalkan pesanan | admin | Menu Pesanan: cari kode booking, nama, email, atau telepon. Di rinciannya: "Simpan kontak", "Simpan nama", "Pindah jadwal" (keberangkatan bertarif sama), dan "Batalkan pesanan" dengan alasan. Setiap perubahan dikabarkan ke pemesan dan masuk log audit |
+| Ubah jam berangkat | admin | Di halaman perjalanan yang sudah bertiket: isi "Jam berangkat baru" dan "Alasan ubah jam". Pemesannya diberi tahu dan boleh membatalkan dengan refund penuh |
 | Refund | `keuangan@horastrans.test` | Tab "Refund": "Catat terkirim" (saluran dan nomor bukti) atau "Gagal" |
 | Setoran dan rekonsiliasi | keuangan | Tab "Rekonsiliasi": pilih petugas, "Isi kekurangan", "Catat setoran". Selisih menjadi Rp0 bila gateway, kas loket, dan sistem cocok. Hari yang sudah lewat bisa ditutup |
 
@@ -144,6 +146,7 @@ npm run simulasi:hari    # gerbang Tahap 3: satu hari penuh sampai rekonsiliasi,
 npm run test:e2e         # Playwright pada hasil build (basis data horastrans_e2e)
 npm run uji:beban        # 500 pengguna bersamaan lewat HTTP (basis data horastrans_beban)
 npm run uji:pemulihan    # latihan pemulihan basis data dari cadangan, sekitar 12 menit (Docker)
+npm run uji:log-caddy    # log akses Caddy tanpa token tautan, kueri, dan alamat pengunjung utuh (Docker)
 npm run typecheck
 npm run lint
 ```

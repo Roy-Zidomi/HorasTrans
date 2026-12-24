@@ -24,7 +24,7 @@ Tanda yang dipakai:
 
 ## 1. Alamat dasar
 
-| Layanan | Sandbox (dipakai adapter) | Produksi (sengaja tidak ada di kode) |
+| Layanan | Sandbox (bawaan adapter) | Produksi (hanya dengan `MIDTRANS_LINGKUNGAN=produksi`, belum pernah dijalankan; K-382) |
 | --- | --- | --- |
 | Snap, membuat transaksi | `POST https://app.sandbox.midtrans.com/snap/v1/transactions` | `POST https://app.midtrans.com/snap/v1/transactions` |
 | Core API | `https://api.sandbox.midtrans.com` | `https://api.midtrans.com` |

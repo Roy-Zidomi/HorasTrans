@@ -40,14 +40,14 @@ Ketujuh pertanyaan ini berasal dari PRD bagian "Pertanyaan terbuka". Semuanya be
 | B2 | **Penghalang.** Pengirim WhatsApp | Hanya tiruan. Butuh akun WhatsApp Business dan templat pesan yang disetujui Meta untuk e-tiket, pengingat, dan kabar perubahan | PO, Teknis | ☐ |
 | B3 | **Penghalang.** Pengirim SMS (cadangan bila WhatsApp gagal) | Hanya tiruan | PO, Teknis | ☐ |
 | B4 | **Penghalang.** Midtrans sandbox | Adapter ditulis dari dokumentasi resmi dan diuji dengan jawaban tiruan; belum pernah menyentuh sandbox karena belum ada kunci | Teknis, setelah PO memberi akun | ☐ |
-| B5 | **Penghalang.** Midtrans produksi | Kode sengaja hanya menerima kunci sandbox. Beralih ke produksi adalah perubahan kode kecil yang dikerjakan setelah uji sandbox lulus dan Pemilik mengizinkan | Pemilik, Teknis | ☐ |
+| B5 | **Penghalang.** Midtrans produksi | Sudah ada di kode, di balik `MIDTRANS_LINGKUNGAN=produksi` dan kunci yang bukan kunci sandbox (K-382); belum pernah dijalankan. Dinyalakan setelah uji sandbox lulus dan Pemilik mengizinkan. Selama `ADAPTER_PEMBAYARAN=tiruan`, tiket web terbit tanpa uang: halaman penumpang dan pemantauan menampilkan penanda uji coba | Pemilik, Teknis | ☐ |
 | B6 | Metode bayar yang dibuka (QRIS, virtual account bank mana, e-wallet mana) | Belum diputuskan | PO | ☐ |
 | B7 | Login Google untuk penumpang | Dibuat, belum pernah dicoba dengan kredensial Google sungguhan. Bisa dimatikan dengan mengosongkan kuncinya | Teknis | ☐ |
 | B8 | **Penghalang.** Kebijakan privasi dan syarat layanan | Draf di `/kebijakan-privasi` dan `/syarat-layanan`, dengan isian bertanda "[diisi PO: …]" | PO, penasihat hukum | ☐ |
 | B9 | **Penghalang.** Prosedur insiden data pribadi | Belum ada. Minimal: siapa yang memutuskan, siapa yang menghubungi penumpang dan lembaga PDP, templat pemberitahuan, daftar nomor yang bisa dihubungi di luar jam kerja | PO | ☐ |
 | B10 | Nomor layanan pelanggan | Belum ada di PRD; halaman tiket dan dokumen kebijakan menunggu nomor ini | PO | ☐ |
-| B11 | Alat staf untuk memperbaiki nama penumpang atau kontak pemesan | Belum ada. Salah ketik saat ini tidak bisa diperbaiki dari panel | Pemilik memutuskan perlu tidaknya sebelum percontohan | ☐ |
-| B12 | Pembatalan tiket loket | Layar loket tidak punya tombol batal; pembeli membatalkan dari halaman pesanan di web. Alur uang tunainya perlu disepakati | PO | ☐ |
+| B11 | Alat staf untuk memperbaiki nama penumpang atau kontak pemesan | Sudah ada: Admin › Pesanan (ubah kontak, ubah nama, pindah jadwal, batalkan dengan alasan). Hanya admin; lihat C butir 53 | Pemilik mengonfirmasi siapa yang boleh | ☐ |
+| B12 | Pembatalan tiket loket | Layar loket tetap tidak punya tombol batal. Admin bisa membatalkan dari Admin › Pesanan, atau pembeli dari halaman pesanan di web. Alur uang tunainya perlu disepakati | PO | ☐ |
 | B13 | Atur ulang kata sandi penumpang | Belum ada. Penumpang yang lupa sandi tetap bisa membuka pesanan lewat Cek pesanan | Pemilik | ☐ |
 | B14 | Pindai tanpa sinyal di ponsel kru sungguhan | Lulus di Chromium dalam tes otomatis. Belum dicoba di ponsel Android dan iPhone yang akan dipakai kru, dan belum di jalur tanpa sinyal sungguhan | Teknis bersama kru | ☐ |
 
@@ -80,7 +80,14 @@ Selama pembangunan, setiap celah di PRD diisi dengan pilihan yang paling aman da
 | 50 | Tanpa sinyal, ponsel kru yang memutuskan boleh naik; server memeriksa ulang saat tersambung dan melaporkan selisihnya kepada kru. Dua ponsel tanpa sinyal bisa sama-sama mengizinkan tiket yang sama | ☐ |
 | 51 | Di ponsel kru tersimpan nama, kursi, dan kota naik turun, sampai 12 jam setelah bus tiba atau sampai kru keluar dari akunnya | ☐ |
 
-Butir lain (2, 4 sampai 16, 24 sampai 32, 36, 37, 43, 46, 52) juga belum dikonfirmasi, tetapi tidak menghalangi percontohan.
+| 53 | Hanya admin yang bisa mengubah atau membatalkan pesanan; loket tidak. Refund pembatalan oleh admin memakai persen yang sama dengan penumpang | ☐ |
+| 54 | Pindah jadwal hanya ke keberangkatan bertarif sama, tanpa biaya; beda tarif berarti batal lalu jual lagi | ☐ |
+| 55 | Jam berangkat yang diubah PO, sekecil apa pun, memberi hak refund 100% sampai bus berangkat; pesanan tidak dibatalkan otomatis | ☐ |
+| 56 | Pesanan yang penumpangnya sudah naik tidak bisa dibatalkan | ☐ |
+| 57 | Dana yang ditarik lewat gateway (chargeback) tidak membatalkan tiket; admin yang memutuskan | ☐ |
+| 58 | Pindaian tanpa sinyal yang baru terkirim lebih dari 48 jam setelah jam pemindaian ditutup tidak dicatat | ☐ |
+
+Butir lain (2, 4 sampai 16, 24 sampai 32, 36, 37, 43, 46, 52, 59, 60) juga belum dikonfirmasi, tetapi tidak menghalangi percontohan.
 
 ## D. Kesiapan teknis
 
@@ -101,6 +108,9 @@ Butir lain (2, 4 sampai 16, 24 sampai 32, 36, 37, 43, 46, 52) juga belum dikonfi
 | D13 | Verifikasi dua langkah terpasang untuk semua akun staf | Dipaksa sistem pada login pertama | ☐ |
 | D14 | Akun contoh dari seed yang tidak dipakai dinonaktifkan | Belum | ☐ |
 | D15 | Aplikasi melihat alamat pengunjung yang sebenarnya di belakang Caddy. Cara periksa: buka Cek pesanan dari dua jaringan berbeda, salah isi 10 kali dari jaringan pertama sampai ditolak, lalu pastikan jaringan kedua belum ditolak. Bila ada CDN di depan Caddy, `JUMLAH_PROXY_TEPERCAYA=2` dan Caddy diberi `trusted_proxies` | Belum bisa diuji tanpa server. Bila salah, semua pengunjung terhitung sebagai satu alamat: batas percobaan dan batas pesanan belum dibayar per alamat (3) menolak pengunjung sah | ☐ |
+| D16 | Arsip cadangan terenkripsi: disk server terenkripsi, dan salinan di luar server dienkripsi sebelum dikirim. Kuncinya disimpan terpisah dari server | Skrip cadangan tidak mengenkripsi (K-395). Arsip memuat nama, email, telepon, dan token QR semua penumpang | ☐ |
+| D17 | Log akses Caddy tidak memuat token tautan tiket, teks pencarian, atau alamat pengunjung utuh. Cara periksa: `npm run uji:log-caddy` di mesin yang punya Docker, lalu lihat `docker compose logs caddy` di server setelah membuka satu tautan tiket | Lulus di mesin pengembang dengan Caddy 2 | ☐ |
+| D18 | Kepala `Content-Security-Policy` dan `Strict-Transport-Security` sampai ke peramban lewat domain sungguhan. Cara periksa: `curl -sI https://<domain>/`; konsol peramban tidak menampilkan pelanggaran CSP saat memesan sampai tiket terbit dengan Midtrans | Lulus di tes e2e dengan gateway tiruan; belum dicoba dengan halaman bayar Midtrans | ☐ |
 
 ## E. Pengaturan percontohan
 
