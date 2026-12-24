@@ -1,0 +1,50 @@
+SIMULASI SATU HARI PENUH (gerbang Tahap 3)
+Dijalankan 24 Des 2026, 09.17 WIB, untuk hari 2026-12-24
+
+[Pagi] Penjualan web
+  - Tamu membeli 2 kursi Kualanamu ke Dolok Sanggul lewat web: Rp480.000, tiket terbit dari notifikasi gateway.
+  - Notifikasi yang sama dikirim tiga kali lagi: tetap dua tiket, tidak ada uang yang terhitung dua kali.
+  - Satu pembayaran Rp150.000 notifikasinya tidak pernah sampai: worker bertanya ke gateway dan tiket terbit.
+  - Satu pembelian web lagi (Rp60.000) nanti dibatalkan penumpangnya (lihat babak pembatalan).
+
+[Pagi] Penjualan tunai di loket dan agen
+  - Sari (loket) menjual 1 kursi Medan ke Dolok Sanggul Rp200.000; Togar (agen) menjual 1 kursi Kualanamu ke Medan Rp50.000, uang Rp100.000, kembalian Rp50.000.
+  - Kursi 2A yang dijual loket langsung ditolak di web; kursi 3A (terpakai sampai Medan) dijual lagi di web dari Medan: Rp200.000.
+  - Bus yang berangkat 40 menit lagi sudah tutup di web, tetapi loket masih menjual 3 kursi: Rp530.000.
+
+[Pagi] Rebutan kursi antara loket dan web
+  - 8 kursi diminta bersamaan oleh web dan loket: web menang 0, loket menang 8, yang kalah ditolak, tidak ada kursi ganda.
+
+[Siang] Kunci kursi habis dan dana yang datang terlambat
+  - Tiga pesanan tidak dibayar dalam 15 menit: worker melepas kuncinya dan kursinya kembali dijual.
+  - Dana Rp150.000 masuk setelah kunci habis dan kursinya masih kosong: kursi dikunci lagi, tiket terbit.
+  - Dana Rp150.000 masuk setelah kunci habis dan kursinya sudah dijual loket: tiket tidak terbit, refund 100% ditandai.
+  - Satu pesanan terbayar dua kali (Rp400.000 masuk): tiket tetap satu, pembayaran kedua ditandai refund 100%.
+
+[Siang] Pembatalan oleh penumpang
+  - Batal lebih dari 48 jam sebelum berangkat: dibayar Rp240.000, kembali 90% = Rp216.000, potongan Rp24.000.
+  - Batal 24 sampai 48 jam sebelum berangkat: dibayar Rp150.000, kembali 75% = Rp112.500, potongan Rp37.500.
+  - Batal kurang dari 24 jam sebelum berangkat: dibayar Rp60.000, kembali 0% = Rp0, potongan Rp60.000.
+  - Kursi yang dibatalkan langsung bisa dijual lagi: agen menjual kursi 7D yang baru dilepas.
+
+[Siang] Ganti bus
+  - Bus 28 kursi diganti bus 20 kursi: 3 penumpang tampil belum mendapat kursi, tiket dan QR mereka tetap ada, 1 pesanan yang belum dibayar dibatalkan, semua pemesan diberi tahu.
+  - Dua penumpang dipindah ke kursi 2A dan 2B dengan QR yang sama; penumpang ketiga direfund 100% (Rp200.000).
+
+[Siang] Satu perjalanan batal
+  - Perjalanan lima hari lagi dibatalkan PO: 3 pesanan lunas direfund 100% (Rp640.000), 1 pesanan belum dibayar dibatalkan, semua diberi tahu, penjualan ditutup.
+
+[Sore] Kru, manifes, dan pindai QR
+  - Kru yang tidak ditugaskan ditolak di manifes, pindai, tanda, dan unduhan CSV; tidak ada yang tercatat.
+  - Kru yang ditugaskan memindai 2 penumpang (diterima), lalu 4 QR ditolak dengan alasan: sudah dipakai, salah perjalanan, tiket dibatalkan, tidak dikenal. Satu penumpang ditandai tidak hadir, tanpa refund.
+
+[Malam] Refund dan setoran kas
+  - Sebelum setoran: uang masuk Rp6.130.000 (gateway Rp2.900.000, tunai Rp3.230.000), selisih Rp3.230.000 karena tunai belum disetor.
+  - 8 refund senilai Rp1.518.500 dikirim (satu sempat gagal lalu berhasil): dana_terlambat Rp150.000, bayar_ganda Rp200.000, dibatalkan_penumpang Rp328.500, dibatalkan_po Rp840.000.
+  - Setoran kas: Sari Rp2.070.000 dalam dua kali setor, Togar Rp1.160.000.
+
+[Malam] Rekonsiliasi dan penutupan hari
+  - Uang masuk Rp6.130.000: gateway Rp2.900.000 dalam 13 transaksi, tunai loket Rp3.230.000 dalam 17 transaksi.
+  - Terurai habis: tiket yang masih berlaku Rp4.490.000 + potongan pembatalan Rp121.500 + refund terkirim Rp1.518.500 + refund belum dikirim Rp0.
+  - Selisih gateway Rp0, selisih kas loket Rp0, selisih sistem Rp0. SELISIH TOTAL Rp0.
+  - Hari ditutup keesokan harinya tanpa penjelasan selisih, karena selisihnya Rp0. Setelah ditutup, setoran hari itu terkunci.
