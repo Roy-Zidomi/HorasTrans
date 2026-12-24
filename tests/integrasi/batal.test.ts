@@ -5,7 +5,7 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db/klien";
-import { aturanLayanan, perjalanan, pesanan, refund } from "@/db/skema";
+import { aturanLayanan, pembayaran, perjalanan, pesanan, refund } from "@/db/skema";
 import { GalatAplikasi, GalatAturan } from "@/lib/galat";
 import { wibKeUtc } from "@/lib/waktu";
 import { bayarDiGatewayTiruan, transaksiTiruan } from "@/server/adapter/tiruan-pembayaran";
@@ -177,7 +177,9 @@ describe("P-09 membatalkan pesanan yang sudah dibayar", () => {
   it("P-09 perjalanan dibatalkan PO: refund 100% termasuk biaya layanan, juga setelah jam berangkat", async () => {
     const p = await pesananTerbit();
     // Biaya layanan belum dipakai di Tahap 2; diisi langsung supaya aturan "termasuk biaya layanan" teruji.
+    // Pembayarannya ikut disesuaikan: basis data menolak refund yang melebihi uang yang dibayar.
     await db.update(pesanan).set({ biayaLayanan: 5_000, total: 305_000 }).where(eq(pesanan.kodeBooking, p.kode));
+    await db.update(pembayaran).set({ nilai: 305_000 });
     await db.update(perjalanan).set({ status: "dibatalkan" }).where(eq(perjalanan.id, perjalananId));
 
     const pratinjau = await pratinjauBatal(p.pemesan, p.kode, { sekarang: new Date(BERANGKAT_MEDAN.getTime() + JAM) });

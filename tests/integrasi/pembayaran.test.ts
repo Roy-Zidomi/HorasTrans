@@ -527,17 +527,25 @@ describe("Batasan basis data untuk pesanan dan pembayaran", () => {
     expect(await batasanDari(() => db.update(tiket).set({ urutanTurun: 3 }).where(eq(tiket.pesananId, id)))).toBe("tiket_pesanan_fk");
   });
 
-  it("kursi terkunci harus punya batas waktu; satu pembayaran hanya bisa punya satu refund", async () => {
+  it("kursi terkunci harus punya batas waktu; refund otomatis satu per pembayaran dan jumlah refund tidak melebihi pembayaran", async () => {
     const p = await pesan(perjalananId, MDN, SDK, ["1A"]);
     const id = (await pesananDari(p.kode)).id;
     expect(await batasanDari(() => db.update(tiket).set({ kunciKedaluwarsaPada: null }).where(eq(tiket.pesananId, id)))).toBe("tiket_kunci_berbatas");
 
     await bayarLunas(p);
     const [bayar] = await pembayaranDari(p.kode);
-    const nilai = { pesananId: bayar!.pesananId, pembayaranId: bayar!.id, alasan: "bayar_ganda" as const, dasar: 150_000, persen: 100, nilai: 150_000 };
-    await db.insert(refund).values(nilai);
-    expect(await batasanDari(() => db.insert(refund).values(nilai))).toBe("refund_pembayaran_unik");
-    expect(await batasanDari(() => db.update(refund).set({ nilai: 200_000 }))).toBe("refund_nilai_sah");
+    // Sejak Tahap 3 satu pembayaran boleh punya beberapa refund (refund per tiket oleh PO, O-05),
+    // jadi penjaganya dua: refund otomatis tetap satu per pembayaran, dan jumlah semua refund
+    // tidak boleh melebihi uang yang dibayar.
+    const sebagian = { pesananId: bayar!.pesananId, pembayaranId: bayar!.id, alasan: "bayar_ganda" as const, dasar: 150_000, persen: 100, nilai: 50_000 };
+    await db.insert(refund).values(sebagian);
+    expect(await batasanDari(() => db.insert(refund).values(sebagian))).toBe("refund_otomatis_unik");
+    expect(await batasanDari(() => db.insert(refund).values({ ...sebagian, alasan: "dana_terlambat" }))).toBe("refund_otomatis_unik");
+    await db.insert(refund).values({ ...sebagian, alasan: "dibatalkan_po", nilai: 100_000 });
+    expect(await batasanDari(() => db.insert(refund).values({ ...sebagian, alasan: "dibatalkan_po", nilai: 1 }))).toBe("refund_tidak_melebihi_pembayaran");
+    expect(await batasanDari(() => db.update(refund).set({ nilai: 150_000 }).where(eq(refund.alasan, "bayar_ganda")))).toBe("refund_tidak_melebihi_pembayaran");
+    // Nilai refund tidak boleh melebihi dasar hitungnya.
+    expect(await batasanDari(() => db.update(refund).set({ dasar: 40_000 }))).toBe("refund_nilai_sah");
   });
 
   it("riwayat pesanan hanya bisa ditambah", async () => {

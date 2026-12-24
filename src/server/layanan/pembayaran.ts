@@ -1,10 +1,12 @@
 /**
  * Pembayaran (P-06; Aturan 3, 4, 5).
  *
- * ATURAN 3: tiket hanya terbit dari `prosesKabar`, dan `prosesKabar` hanya dipanggil dengan
- * kabar dari gateway: notifikasi webhook yang tanda tangannya sudah diverifikasi adapter,
- * atau jawaban cek status ke gateway. Tidak ada jalur dari halaman peramban; peramban hanya
- * boleh meminta server bertanya ke gateway (`periksaPembayaran`).
+ * ATURAN 3: tiket hanya terbit lewat dua pintu di berkas ini.
+ * - Web: `prosesKabar`, yang hanya dipanggil dengan kabar dari gateway: notifikasi webhook yang
+ *   tanda tangannya sudah diverifikasi adapter, atau jawaban cek status ke gateway. Tidak ada
+ *   jalur dari halaman peramban; peramban hanya boleh meminta server bertanya ke gateway
+ *   (`periksaPembayaran`).
+ * - Loket: `terbitkanTunai`, yang mencatat uang tunai atas nama petugas loket yang menerimanya.
  *
  * ATURAN 4: `pembayaran.referensi` unik dan barisnya dikunci selama diproses, jadi kabar
  * "lunas" kedua untuk referensi yang sama mendapati baris sudah lunas dan tidak berbuat apa-apa.
@@ -17,12 +19,13 @@
 import { createHash } from "node:crypto";
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db, KODE_PG, sebagaiGalatPg, type Tx } from "@/db/klien";
-import { notifikasiPembayaran, pembayaran, peristiwaPesanan, pesanan, refund, tiket, type AlasanRefund, type Pembayaran, type Pesanan, type StatusPesanan } from "@/db/skema";
-import { GalatAturan } from "@/lib/galat";
+import { bus, kursi, notifikasiPembayaran, pembayaran, peristiwaPesanan, perjalanan, pesanan, refund, tiket, type AlasanRefund, type Pembayaran, type Pesanan, type StatusPesanan } from "@/db/skema";
+import { GalatAkses, GalatAturan } from "@/lib/galat";
 import { LABEL_METODE, METODE_BAYAR } from "@/lib/pesanan";
 import { formatRupiah } from "@/lib/uang";
 import { gerbangBernama, gerbangPembayaran } from "../adapter";
 import { GalatTandaTangan, type KabarPembayaran } from "../adapter/pembayaran";
+import { punyaIzin, type Aktor } from "../izin";
 import { urlAplikasi } from "../konfig";
 import { urai, z } from "../validasi";
 import { wajibAksesPesanan, type Pemesan } from "./akses";
@@ -62,6 +65,14 @@ async function tutupDiam(bayar: Pick<Pembayaran, "penyedia" | "referensi">): Pro
 }
 
 /**
+ * Menutup di gateway percobaan bayar yang sudah ditutup di catatan kita, misalnya karena
+ * perjalanannya dibatalkan PO (O-05). Dipanggil setelah transaksi basis data selesai.
+ */
+export async function tutupPercobaanBayar(daftar: Pick<Pembayaran, "penyedia" | "referensi">[]): Promise<void> {
+  for (const bayar of daftar) await tutupDiam(bayar);
+}
+
+/**
  * P-06: membuat transaksi di gateway untuk metode yang dipilih. Nilainya selalu total yang
  * tersimpan di pesanan (Aturan 6), bukan angka dari peramban. Memilih metode lain menutup
  * percobaan sebelumnya; satu pesanan hanya punya satu percobaan yang menunggu.
@@ -75,6 +86,8 @@ export async function mulaiPembayaran(pemesan: Pemesan, kode: unknown, masukan: 
     const [p] = await tx.select().from(pesanan).where(eq(pesanan.id, awal.id)).for("update");
     const sekarang = opsi.sekarang ?? (await jamBasisData(tx));
     if (!p || p.status !== "menunggu_bayar") throw new GalatAturan("Pesanan ini tidak lagi menunggu pembayaran.");
+    // Pesanan loket dibayar tunai kepada petugas; tidak pernah lewat gateway.
+    if (p.kanal !== "web" || !p.email) throw new GalatAturan("Pesanan ini dibayar tunai di loket.");
     if (p.batasBayarPada <= sekarang) throw new GalatAturan("Batas bayar sudah lewat dan kursi dilepas. Pesan ulang untuk melanjutkan.");
 
     const [berjalan] = await tx
@@ -125,7 +138,7 @@ export async function mulaiPembayaran(pemesan: Pemesan, kode: unknown, masukan: 
       metode,
       kedaluwarsaPada: baris.kedaluwarsaPada,
       sekarang: siap.sekarang,
-      pemesan: { nama: p.namaPemesan, email: p.email, telepon: p.telepon },
+      pemesan: { nama: p.namaPemesan, email: p.email ?? "", telepon: p.telepon },
       butir,
       urlSelesai: `${urlAplikasi()}/pesanan/${p.kodeBooking}`,
     });
@@ -191,7 +204,7 @@ async function tandaiRefundPenuh(tx: Tx, p: Pesanan, bayar: Pembayaran, alasan: 
   await tx
     .insert(refund)
     .values({ pesananId: p.id, pembayaranId: bayar.id, alasan, dasar: bayar.nilai, persen: 100, nilai: bayar.nilai })
-    .onConflictDoNothing({ target: refund.pembayaranId });
+    .onConflictDoNothing({ target: refund.pembayaranId, where: sql`alasan IN ('dana_terlambat', 'bayar_ganda')` });
   // Pesanan yang tiketnya sah (bayar ganda) tetap berstatus tiket terbit; hanya dana kedua yang dikembalikan.
   if (alasan === "dana_terlambat") await tx.update(pesanan).set({ status: "refund", dibayarPada: sekarang }).where(eq(pesanan.id, p.id));
   await tx.insert(peristiwaPesanan).values({
@@ -217,6 +230,14 @@ async function kunciUlang(tx: Tx, p: Pesanan, sekarang: Date): Promise<boolean> 
   await lepasKunciPerjalanan(tx, p.perjalananId, sekarang);
   const milik = await tx.select({ nomor: tiket.nomorKursi }).from(tiket).where(eq(tiket.pesananId, p.id));
   if (milik.length === 0) return false;
+  // Bus bisa diganti selagi pesanan ini kedaluwarsa (O-05): kursinya harus masih ada di bus yang sekarang.
+  const [{ ada } = { ada: 0 }] = await tx
+    .select({ ada: count() })
+    .from(kursi)
+    .innerJoin(bus, eq(bus.denahId, kursi.denahId))
+    .innerJoin(perjalanan, eq(perjalanan.busId, bus.id))
+    .where(and(eq(perjalanan.id, p.perjalananId), inArray(kursi.nomor, milik.map((m) => m.nomor))));
+  if (ada !== milik.length) return false;
   const bentrok = await kursiBentrok(tx, {
     perjalananId: p.perjalananId,
     urutanNaik: p.urutanNaik,
@@ -239,7 +260,68 @@ async function kunciUlang(tx: Tx, p: Pesanan, sekarang: Date): Promise<boolean> 
 }
 
 /**
- * Satu-satunya pintu yang mengubah pembayaran menjadi lunas dan menerbitkan tiket.
+ * ATURAN 3, jalur loket (O-03): konfirmasi berasal dari petugas yang mencatat uang tunai.
+ * Dipanggil layanan loket di dalam transaksi yang membuat pesanannya, sambil memegang kunci
+ * perjalanan. Mencatat pembayaran tunai lunas atas nama petugas, lalu menerbitkan tiketnya.
+ *
+ * Fungsi ini memeriksa sendiri bahwa pencatatnya memang berhak menjual di loket dan bahwa
+ * pesanan itu pesanan loket miliknya, supaya tidak bisa dipakai sebagai jalan pintas dari
+ * tempat lain. tests/unit/struktur.test.ts menjaga hanya layanan loket yang memanggilnya.
+ */
+export async function terbitkanTunai(tx: Tx, p: Pesanan, petugas: Aktor, sekarang: Date): Promise<{ referensi: string }> {
+  if (!punyaIzin(petugas, "loket:jual")) throw new GalatAkses("DILARANG");
+  if (p.kanal !== "loket" || p.petugasId !== petugas.id || p.status !== "menunggu_bayar") {
+    throw new Error(`Pesanan ${p.kodeBooking} bukan pesanan loket milik petugas ini yang menunggu bayar.`);
+  }
+  // Pembayaran dicatat lunas lebih dulu: trigger basis data menolak tiket terjual tanpa pembayaran lunas.
+  const [bayar] = await tx
+    .insert(pembayaran)
+    .values({
+      pesananId: p.id,
+      penyedia: "loket",
+      metode: "tunai",
+      nilai: p.total,
+      referensi: `${p.kodeBooking}-1`,
+      status: "lunas",
+      kedaluwarsaPada: p.batasBayarPada,
+      lunasPada: sekarang,
+      sumberKonfirmasi: "loket",
+      petugasId: petugas.id,
+    })
+    .returning();
+  const terbit = await tx
+    .update(tiket)
+    .set({ status: "terjual", terbitPada: sekarang, kunciKedaluwarsaPada: null })
+    .where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terkunci")))
+    .returning({ id: tiket.id });
+  if (!bayar || terbit.length === 0) throw new Error(`Pesanan ${p.kodeBooking} tidak punya kursi terkunci untuk diterbitkan.`);
+  await terbitkan(tx, p, bayar, sekarang, false);
+  return { referensi: bayar.referensi };
+}
+
+/**
+ * Pembayaran yang menerbitkan tiket sebuah pesanan: lunas dan bukan dana terlambat atau bayar
+ * ganda (keduanya dikembalikan 100% dan tidak pernah menjadi dasar tiket). Refund pembatalan
+ * dicatat atas pembayaran ini.
+ */
+export async function pembayaranPokok(tx: Tx, pesananId: string): Promise<Pembayaran | null> {
+  const [bayar] = await tx
+    .select()
+    .from(pembayaran)
+    .where(
+      and(
+        eq(pembayaran.pesananId, pesananId),
+        eq(pembayaran.status, "lunas"),
+        sql`NOT EXISTS (SELECT 1 FROM refund r WHERE r.pembayaran_id = "pembayaran"."id" AND r.alasan IN ('dana_terlambat', 'bayar_ganda'))`,
+      ),
+    )
+    .orderBy(desc(pembayaran.lunasPada))
+    .limit(1);
+  return bayar ?? null;
+}
+
+/**
+ * Pintu jalur web yang mengubah pembayaran menjadi lunas dan menerbitkan tiket.
  * Idempoten: memanggilnya berulang dengan kabar yang sama menghasilkan keadaan yang sama.
  */
 export async function prosesKabar(kabar: KabarPembayaran, sumber: Sumber, opsi: { penyedia?: string; sekarang?: Date } = {}): Promise<HasilKabar> {

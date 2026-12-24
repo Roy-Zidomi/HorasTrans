@@ -7,7 +7,9 @@
  * Aturan:
  * - Perjalanan yang sudah berangkat tidak pernah disentuh.
  * - Perjalanan dengan tiket aktif tidak diubah dan tidak dihapus (dilaporkan sebagai "dibiarkan").
- *   Mengubah perjalanan bertiket memerlukan pemberitahuan penumpang (Tahap 3).
+ *   Mengubah perjalanan bertiket dilakukan lewat ganti bus atau batalkan perjalanan, yang
+ *   memberi tahu penumpangnya (O-05, src/server/layanan/operasi.ts).
+ * - Bus yang diganti dengan tangan (`bus_manual`) tidak dikembalikan ke giliran jadwal.
  * - Perjalanan yang pernah punya tiket (kedaluwarsa atau dibatalkan) tidak dihapus; bila
  *   tidak lagi dijadwalkan, statusnya menjadi dibatalkan supaya riwayat tetap utuh.
  * - Satu bus tidak boleh berada di dua perjalanan yang waktunya bertabrakan.
@@ -137,6 +139,7 @@ export async function rencanakanSinkron(dbx: DbAtauTx, jadwalId: number | null, 
         berangkat: perjalanan.berangkatPada,
         tiba: perjalanan.tibaPada,
         status: perjalanan.status,
+        busManual: perjalanan.busManual,
         tiketAktif: sql<number>`(SELECT count(*)::int FROM tiket t WHERE t.perjalanan_id = "perjalanan"."id" AND t.status IN ('terkunci', 'terjual'))`,
         tiketSemua: sql<number>`(SELECT count(*)::int FROM tiket t WHERE t.perjalanan_id = "perjalanan"."id")`,
       })
@@ -150,7 +153,9 @@ export async function rencanakanSinkron(dbx: DbAtauTx, jadwalId: number | null, 
     for (const k of kotaAda) kotaPer.set(k.perjalananId, [...(kotaPer.get(k.perjalananId) ?? []), k]);
 
     for (const p of ada) {
-      const t = target.get(p.tanggal);
+      const menurutJadwal = target.get(p.tanggal);
+      // Bus pengganti yang dipilih admin (O-05) dipertahankan; jam dan kota tetap mengikuti jadwal.
+      const t = menurutJadwal && p.busManual ? { ...menurutJadwal, busId: p.busId } : menurutJadwal;
       target.delete(p.tanggal);
       // Perjalanan yang sudah dibatalkan tidak dihidupkan lagi oleh pembangkit.
       if (p.status === "dibatalkan") continue;

@@ -6,6 +6,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { DbAtauTx } from "@/db/klien";
 import {
+  kursi,
   pembayaran,
   pengiriman,
   refund,
@@ -16,6 +17,7 @@ import {
   type KanalPengiriman,
   type MetodePembayaran,
   type Pesanan,
+  type StatusNaik,
   type StatusPesanan,
   type StatusTiket,
 } from "@/db/skema";
@@ -33,6 +35,9 @@ export type TiketRinci = {
   status: StatusTiket;
   /** Isi QR. Hanya ada selama tiket terjual; tiket batal atau belum lunas tidak punya QR yang berlaku. */
   tokenQr: string | null;
+  statusNaik: StatusNaik;
+  /** Salah bila bus diganti dan nomor kursi ini tidak ada di bus pengganti (O-05): menunggu kursi pengganti atau refund. */
+  kursiAda: boolean;
 };
 
 export type BayarBerjalan = {
@@ -60,8 +65,10 @@ export type RincianPesanan = {
   kode: string;
   versiAkses: number;
   status: StatusPesanan;
+  kanal: "web" | "loket";
   namaPemesan: string;
-  email: string;
+  /** Null untuk pesanan loket yang pembelinya tidak memberi email. */
+  email: string | null;
   telepon: string;
   perjalananId: number;
   urutanNaik: number;
@@ -119,6 +126,7 @@ export async function muatRincian(dbx: DbAtauTx, p: Pesanan, sekarang: Date): Pr
   const turun = titik.find((t) => t.id === p.titikTurunId);
   if (!ruas || !naik || !turun) throw new Error(`Data pesanan ${p.kodeBooking} tidak lengkap.`);
 
+  const adaDiBus = new Set((await dbx.select({ nomor: kursi.nomor }).from(kursi).where(eq(kursi.denahId, ruas.denahId))).map((k) => k.nomor));
   const berjalan = p.status === "menunggu_bayar" ? daftarBayar.find((b) => b.status === "menunggu") : undefined;
   const lunas = daftarBayar.find((b) => b.status === "lunas");
   const belumBerangkat = sekarang < ruas.berangkatPada;
@@ -128,6 +136,7 @@ export async function muatRincian(dbx: DbAtauTx, p: Pesanan, sekarang: Date): Pr
     kode: p.kodeBooking,
     versiAkses: p.versiAkses,
     status: p.status,
+    kanal: p.kanal,
     namaPemesan: p.namaPemesan,
     email: p.email,
     telepon: p.telepon,
@@ -160,6 +169,8 @@ export async function muatRincian(dbx: DbAtauTx, p: Pesanan, sekarang: Date): Pr
       harga: t.harga,
       status: t.status,
       tokenQr: t.status === "terjual" && p.status === "terbit" ? t.tokenQr : null,
+      statusNaik: t.statusNaik,
+      kursiAda: adaDiBus.has(t.nomorKursi),
     })),
     bayarBerjalan: berjalan
       ? {
