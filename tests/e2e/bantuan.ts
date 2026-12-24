@@ -24,15 +24,16 @@ export async function hitung(teks: string, param: (string | number)[] = []): Pro
 }
 
 /**
- * Mengosongkan data penjualan di basis data e2e: pesanan, tiket, pembayaran, refund, kiriman,
- * dan catatan adapter tiruan. Data master dan akun tidak disentuh.
+ * Mengosongkan data penjualan dan operasional di basis data e2e: pesanan, tiket, pembayaran,
+ * refund, kiriman, pindai, penugasan kru, setoran kas, rekonsiliasi, dan catatan adapter tiruan.
+ * Data master dan akun tidak disentuh.
  *
  * Tes penjualan berjalan lebih dulu pada basis data yang sama dan meninggalkan pesanan. Tes panel
  * yang mensyaratkan "belum ada tiket aktif" memanggil ini, supaya hasilnya sama saat dijalankan
  * sendiri maupun bersama tes lain.
  */
 export async function kosongkanPenjualan(): Promise<void> {
-  await kueri("TRUNCATE pesanan, tiket, pembayaran, refund, pengiriman, peristiwa_pesanan, notifikasi_pembayaran, gateway_tiruan, pesan_tiruan");
+  await kueri("TRUNCATE pesanan, tiket, pembayaran, refund, pengiriman, peristiwa_pesanan, notifikasi_pembayaran, pindai, penugasan_kru, setoran_kas, rekonsiliasi_harian, gateway_tiruan, pesan_tiruan");
 }
 
 /** Tanggal pertama dan terakhir bulan depan (WIB): "jadwal satu bulan" berarti satu bulan kalender penuh. */

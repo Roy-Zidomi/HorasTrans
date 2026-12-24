@@ -82,9 +82,11 @@ test.describe("O-08 akun staf baru dan verifikasi dua langkah", () => {
     expect(new Set(kodePemulihan).size).toBe(8);
     await page.getByRole("button", { name: "Sudah saya simpan, lanjut" }).click();
 
-    // Kru masuk ke area staf, bukan ke panel admin.
-    await expect(page.getByText("Layar kerja peran ini belum dibuka")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Togar Simanjuntak" })).toBeVisible();
+    // Kru masuk ke layar kru, bukan ke panel admin.
+    await expect(page.getByRole("heading", { level: 1, name: "Perjalanan saya" })).toBeVisible();
+    await expect(page).toHaveURL(/\/kru$/);
+    await expect(page.getByText("Togar Simanjuntak")).toBeVisible();
+    await expect(page.getByText("Belum ada perjalanan yang ditugaskan")).toBeVisible();
     await page.goto("/admin/kota");
     await expect(page).toHaveURL(/\/staf\/tanpa-akses$/);
 
@@ -101,7 +103,7 @@ test.describe("O-08 akun staf baru dan verifikasi dua langkah", () => {
     await page.getByRole("button", { name: "Ponsel tidak ada? Pakai kode pemulihan" }).click();
     await isian(page, "Kode pemulihan").fill(kodePemulihan[0]!);
     await page.getByRole("button", { name: "Masuk" }).click();
-    await expect(page.getByText("Layar kerja peran ini belum dibuka")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Perjalanan saya" })).toBeVisible();
     expect(await hitung("SELECT count(*)::int AS n FROM kode_pemulihan k JOIN pengguna p ON p.id = k.pengguna_id WHERE p.email = $1 AND k.dipakai_pada IS NOT NULL", [EMAIL])).toBe(1);
 
     // 6. Semua langkah keamanan tercatat di log audit.

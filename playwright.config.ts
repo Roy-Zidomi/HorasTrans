@@ -32,9 +32,12 @@ export default defineConfig({
     // Penjualan web tidak butuh sesi staf dan berjalan lebih dulu, di atas data seed yang belum
     // diubah tes panel (jadwal tambahan, titik naik baru, tarif yang diganti).
     { name: "penjualan", testMatch: /penjualan\.spec\.ts/ },
-    { name: "panel", testMatch: /.*\.spec\.ts/, testIgnore: /penjualan\.spec\.ts/, dependencies: ["penyiapan"] },
+    // Loket, kru, operasional, dan keuangan (Tahap 3): juga di atas data seed, sebelum tes panel mengubahnya.
+    // Perjalanan yang diubahnya dikembalikan ke keadaan semula di akhir berkas.
+    { name: "operasional", testMatch: /operasional\.spec\.ts/, dependencies: ["penyiapan"] },
+    { name: "panel", testMatch: /.*\.spec\.ts/, testIgnore: /(penjualan|operasional)\.spec\.ts/, dependencies: ["penyiapan"] },
     // Paling akhir: log server tidak boleh memuat galat yang tidak terlihat dari peramban.
-    { name: "penutup", testMatch: /.*\.akhir\.ts/, dependencies: ["penjualan", "panel"] },
+    { name: "penutup", testMatch: /.*\.akhir\.ts/, dependencies: ["penjualan", "operasional", "panel"] },
   ],
   webServer: {
     // server.mjs menjalankan `next start` dan menyalin keluarannya ke berkas log untuk tes penutup.
