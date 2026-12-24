@@ -4,7 +4,7 @@
 
 Isi: (1) skema basis data, (2) struktur folder, (3) halaman dan endpoint, (4) pertentangan dan celah di PRD.
 
-Keputusan teknis kecil beserta alasannya ada di [KEPUTUSAN.md](KEPUTUSAN.md). Dokumen ini mencakup Tahap 1 (fondasi) dan Tahap 2 (penjualan web); butir bagian 4 yang lahir di Tahap 2 bernomor 17 ke atas.
+Keputusan teknis kecil beserta alasannya ada di [KEPUTUSAN.md](KEPUTUSAN.md). Dokumen ini mencakup Tahap 1 sampai Tahap 4; butir bagian 4 yang lahir di Tahap 2 bernomor 17 ke atas, Tahap 3 bernomor 32 ke atas, dan Tahap 4 bernomor 47 ke atas.
 
 ## 1. Skema basis data
 
@@ -107,6 +107,18 @@ Migrasi `drizzle/0004_operasional.sql` (dari skema) dan `drizzle/0005_batasan_op
 | (belum ada) | `terbit` | Loket: petugas mencatat uang tunai; pesanan, pembayaran, dan tiket ditulis dalam satu transaksi |
 | `terbit` | `refund` | Perjalanan dibatalkan PO, atau tiket terakhir pesanan itu direfund karena kursinya tidak ada di bus pengganti: 100% |
 | `menunggu_bayar` | `dibatalkan` | Perjalanannya dibatalkan PO, atau kursinya tidak ada di bus pengganti |
+
+### Sudah dibuat di Tahap 4
+
+Migrasi `drizzle/0006_kesiapan_rilis.sql`.
+
+| Tabel | Isi utama | Batasan penting |
+| --- | --- | --- |
+| `jadwal` (ditambah kolom) | `dijual_di_web`, bawaan ya | |
+| `pindai` (ditambah kolom) | `id_klien` (nomor pindaian buatan ponsel) dan `disinkronkan_pada`, untuk pindaian tanpa sinyal | `id_klien` unik; keduanya terisi bersama atau kosong bersama (`pindai_luring_lengkap`) |
+| `pengiriman` (ditambah indeks) | jenis `pengingat_24` dan `pengingat_3` | Satu pengingat per pesanan, jenis, dan kanal (`pengiriman_pengingat_unik`) |
+| `peringatan` | Peringatan sistem: jenis, kunci, tingkat, ringkasan tanpa data pribadi, hitungan, pertama dan terakhir terjadi, siapa yang menangani | Satu peringatan terbuka per jenis dan kunci (`peringatan_terbuka_unik`) |
+| `detak_worker` | Kapan tiap tugas worker terakhir selesai atau gagal; juga cadangan dasar | |
 
 ## 2. Struktur folder
 
@@ -265,11 +277,25 @@ Tiap halaman memanggil penjaga izinnya sendiri di server; tanpa sesi dialihkan k
 
 Halaman pesanan penumpang (`/pesanan/[kode]`) kini memberi tahu bila bus diganti dan kursinya belum ditetapkan.
 
-### Rencana tahap berikutnya
+### Tahap 4 (sudah dibuat)
 
-| Tahap | Halaman | Endpoint |
+| Alamat | Isi | Izin |
 | --- | --- | --- |
-| 4 | Pindai tanpa sinyal (O-06), pengingat keberangkatan (P-10) | Sinkron pindai tanpa sinyal |
+| `/admin/jadwal`, `/admin/jadwal/[id]` | Tanda "Dijual di web" atau "Hanya loket" tiap jadwal, saringan, dan tombol untuk membaliknya | `master:ubah` |
+| `/admin/pemantauan` | Keadaan worker, pesan ke penumpang, webhook pembayaran, dan arsip cadangan; peringatan terbuka dan yang sudah ditangani | `pemantauan:lihat`, menandai ditangani `pemantauan:kelola` |
+| `/luring` | O-06: pindai tanpa sinyal. Halaman statis yang berjalan di ponsel; tanpa nomor perjalanan menampilkan manifes yang tersimpan di ponsel itu | Halamannya terbuka; datanya hanya dari endpoint di bawah |
+| `/kebijakan-privasi`, `/syarat-layanan` | Draf untuk ditinjau PO | Terbuka |
+
+| Endpoint | Kegunaan |
+| --- | --- |
+| `GET /kru/perjalanan/[id]/luring` | Manifes ringkas untuk disimpan di ponsel: nama, kursi, kota, status naik, sidik token. 401 tanpa sesi, 404 bila tidak ditugaskan. `tiket:pindai` |
+| `POST /kru/perjalanan/[id]/luring` | Sinkron pindaian tanpa sinyal, paling banyak 100 sekali kirim; menjawab nasib tiap pindaian dan manifes terbaru. Menolak asal lain (403) |
+| `GET /api/sehat/worker` | 200 bila semua tugas worker berdetak tepat waktu, 503 bila tidak. Untuk pemantau luar |
+| `GET /sw-luring.js` | Service worker halaman `/luring` |
+
+Worker bertambah tiga tugas: `pengingat` (tiap 5 menit), `teruskan-peringatan` (tiap menit), `periksa-arsip` (tiap 5 menit).
+
+Berkas rilis: `Dockerfile`, `deploy/docker-compose.produksi.yml`, `deploy/Caddyfile`, `deploy/env.produksi.contoh`, `deploy/cadangan/*.sh`. Dokumen: [RILIS.md](RILIS.md), [CADANGAN.md](CADANGAN.md), [DAFTAR-PERIKSA-RILIS.md](DAFTAR-PERIKSA-RILIS.md), [panduan/](panduan/).
 
 ## 4. Pertentangan dan celah di PRD
 
@@ -336,12 +362,22 @@ Dari Tahap 3:
 45. **Refund tunai dan kas loket.** Refund tunai untuk tiket loket dicatat sebagai refund terkirim, terpisah dari setoran. Bila uangnya diambil dari laci petugas, setoran petugas itu harus tetap sebesar penjualannya, dan Keuangan yang mengganti uang lacinya. Alur fisik ini perlu disepakati dengan PO.
 46. **Laporan penyelesaian Midtrans.** Rekonsiliasi sisi gateway untuk Midtrans memakai cek status per transaksi (paling banyak 400 per hari), bukan laporan penyelesaian, karena belum ada kunci sandbox untuk membaca dan menguji bentuk laporannya.
 
+Dari Tahap 4:
+
+47. **(aturan bisnis) Jadwal yang tidak dijual di web.** Jadwal bertanda "hanya loket" tidak muncul di pencarian web; hasil pencarian menyebut berapa keberangkatan lain yang hanya dijual di loket. Loket tetap menjualnya. Pesanan web yang sudah ada tetap bisa dibayar. Jadwal baru bawaannya dijual di web. Pilihan lain: menampilkannya di web sebagai "beli di loket".
+48. **(aturan bisnis) Pengingat keberangkatan.** Dihitung dari jam berangkat di kota naik penumpang, bukan dari kota pertama. Dikirim ke email dan WhatsApp pemesan (SMS bila WhatsApp gagal); pembeli loket tanpa email hanya mendapat WhatsApp. Tidak ada pilihan berhenti menerima pengingat dan tidak ada pengaturan admin untuk jam pengingat.
+49. **(aturan bisnis) Pengingat yang terlambat.** Bila worker sempat mati, pengingat 24 jam masih dikirim sampai 12 jam sebelum berangkat dan pengingat 3 jam sampai 1 jam sebelum berangkat; sesudah itu dilewati. Tiket yang dibeli setelah waktu pengingatnya lewat tidak mendapat pengingat itu.
+50. **(aturan bisnis) Siapa yang memutuskan saat tanpa sinyal.** Ponsel kru memutuskan boleh naik dari manifes yang tersimpan; server memeriksa ulang saat tersambung. Akibatnya: tiket yang dibatalkan setelah manifes disimpan bisa dipakai naik, dan dua ponsel tanpa sinyal bisa sama-sama mengizinkan tiket yang sama. Keduanya dilaporkan kepada kru sebagai "perlu dilihat" setelah sinkron, tetapi penumpangnya sudah di dalam bus. Tiket yang dibeli setelah manifes disimpan ditolak ponsel sampai manifes diperbarui. Pilihan lain yang lebih ketat: tanpa sinyal hanya mencatat, tidak memutuskan.
+51. **(aturan bisnis) Data penumpang di ponsel kru.** Nama, kursi, serta kota naik dan turun tersimpan di ponsel kru sampai sehari setelah jendela pindai berakhir. Token QR, nomor telepon, email, dan kode booking tidak ikut. Siapa pun yang memegang ponsel itu dan membuka perambannya bisa melihat daftar tersebut, termasuk setelah kru keluar dari akunnya.
+52. **Saluran jaga, pemantau luar, dan salinan cadangan di luar server.** Peringatan sistem bisa diteruskan ke satu alamat webhook; siapa yang menerimanya dan di layanan apa belum ditentukan. Arsip cadangan berada di volume server yang sama dengan basis data sampai tujuan salinan di luar server ditentukan; sebelum itu, batas kehilangan data 15 menit tidak berlaku bila servernya sendiri hilang.
+
 ### Temuan teknis yang memengaruhi tahap berikutnya
 
 - **Dua pembeli bersamaan.** Bila dua transaksi menulis ruas yang tumpang tindih pada saat yang benar-benar sama, PostgreSQL menolak salah satunya dengan pelanggaran exclusion constraint (`23P01`) atau, bila keduanya saling menunggu, sebagai kebuntuan (`40P01`) setelah sekitar satu detik. Hasilnya sama: hanya satu tiket tersimpan. Sejak Tahap 2 pembuatan pesanan diurutkan dengan kunci advisory per perjalanan, sehingga kedua galat itu hampir tidak pernah muncul; bila muncul, keduanya diterjemahkan menjadi "kursi baru saja diambil orang lain". Penjualan loket (Tahap 3) lewat jalur yang sama.
 - **Ruas terbalik.** Kota turun sebelum kota naik sudah ditolak saat PostgreSQL menghitung kolom `ruas` (galat `22000`), sebelum `CHECK` diperiksa.
 - **Tiket terjual tanpa pembayaran lunas ditolak basis data.** Trigger `tiket_terbit_setelah_lunas` berlaku untuk semua jalur, jadi penjualan tunai di loket mencatat baris pembayaran `tunai` berstatus lunas lebih dulu, lewat pintu yang sama dengan pembayaran web (`terbitkanTunai`).
 - **Refund dikerjakan tangan.** Sejak Tahap 3 baris `refund` dikerjakan Keuangan di `/keuangan/refund`, tetapi dananya dikirim di luar aplikasi. Status `dikembalikan` dari gateway masih hanya dicatat di riwayat pesanan.
-- **Pindai memerlukan sinyal.** Tiap pindaian adalah satu permintaan ke server. Pindai tanpa sinyal (O-06) belum dibuat; isian kode manual dan tanda dengan tangan juga memerlukan sambungan.
+- **Pindai tanpa sinyal ada di halaman tersendiri.** Layar pindai tersambung (`/kru/perjalanan/[id]/pindai`) tetap satu permintaan ke server per pindaian. Tanpa sinyal, kru memakai `/luring` (O-06), yang harus dibuka sekali selagi tersambung.
+- **Pengirim pesan sungguhan belum ada.** Pengingat (P-10), e-tiket, dan kabar perubahan semuanya lewat pengirim tiruan. Ini penghalang rilis nomor satu dari sisi teknis.
 - **Kamera memerlukan HTTPS.** Peramban hanya memberi akses kamera di alamat HTTPS atau `localhost`. Mencoba pemindai dari ponsel ke komputer pengembang lewat alamat IP biasa tidak akan menyalakan kamera; isian kode manual tetap bisa dipakai.
 - **Tanpa worker, pesanan yang ditinggalkan tidak berubah status.** Kursinya tetap bisa dibeli orang lain (kunci yang habis dianggap kosong), tetapi status `kedaluwarsa` dan pengulangan kiriman e-tiket bergantung pada worker. Worker harus ikut dipantau saat rilis.

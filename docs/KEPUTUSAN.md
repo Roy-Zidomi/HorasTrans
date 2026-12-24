@@ -259,3 +259,74 @@ Arah desain ditetapkan dengan skill unslop sebelum komponen pertama ditulis.
 | K-244 | Tes struktur diperluas ke loket, kru, dan keuangan: tiap halaman memanggil penjaga izinnya, tiap server action lewat `jalankanAksi`, tiap route handler mengambil aktor dari sesi, tiap layanan staf diuji di `tests/integrasi/hak-akses*.test.ts`, dan `terbitkanTunai` hanya dipanggil layanan loket | Aturan 3 dan 11 tetap terjaga saat layar baru ditambahkan. `hak-akses-operasional.test.ts` memanggil tiap fungsi dengan tiap peran. |
 | K-245 | Tes lama yang disesuaikan, tanpa ada yang dihapus atau dilonggarkan. `pembayaran.test.ts`: nama batasan refund mengikuti skema baru (`refund_otomatis_unik`, `refund_tidak_melebihi_pembayaran`, `refund_nilai_sah`). `batal.test.ts`: tes pembatalan oleh PO ikut mengisi nilai pembayaran, karena refund kini tidak boleh melebihi pembayaran. Pembantu `isiPesanan` memakai metode `qris`, karena `tunai` kini wajib punya petugas. `masuk.setup.ts` dan `masuk-pertama.spec.ts`: harapan "Layar kerja peran ini belum dibuka" diganti layar kerja tiap peran yang sekarang ada | Skema Tahap 3 menambah batasan pada refund dan pembayaran tunai, dan layar sementara Tahap 1 sudah diganti layar sungguhan. |
 | K-246 | Hasil `useKirim` selalu dipecah saat dipakai (`const { kirim, tunda, galat } = useKirim(...)`); `npm run typecheck` menjalankan `next typegen` lebih dulu | Objeknya memuat `refForm`, dan aturan lint `react-hooks/refs` menolak pembacaan properti objek itu saat render. Tipe `PageProps<"/alamat">` untuk halaman baru baru ada setelah typegen. |
+
+## Jadwal yang dijual di web (Tahap 4)
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-300 | Pilihan "dijual di web" ada di jadwal (`jadwal.dijual_di_web`, bawaan ya), bukan di tiap perjalanan | Percontohan memilih per jadwal (Pagi dua arah). Satu saklar per jadwal bisa dibalik tanpa menyentuh ratusan perjalanan, dan perjalanan yang dibuat worker langsung mengikutinya |
+| K-301 | Pemeriksaannya di layanan (`siapkanPenjualan` untuk kanal web, dan pencarian di `layanan/pencarian.ts`), bukan hanya di halaman | Alamat halaman pesan bisa diketik langsung; penolakan harus terjadi di server (Aturan 11) |
+| K-302 | Pesanan web yang sudah dibuat tetap bisa dibayar dan dibuka setelah jadwalnya dijadikan hanya loket | Saklar ini menghentikan penjualan baru; pemesan yang sedang membayar tidak boleh kehilangan kursinya |
+
+## Log dan pemantauan (Tahap 4)
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-310 | Log server satu baris JSON per kejadian (`src/server/log.ts`), tanpa pustaka log | Cukup untuk dibaca `docker logs` dan pengumpul log apa pun; satu dependensi lebih sedikit |
+| K-311 | Data pribadi disaring dua lapis: menurut nama kunci (nama, email, telepon, token, sandi, dan sejenisnya menjadi `[disaring]`) dan menurut bentuk teks (alamat email, nomor telepon, parameter kueri Drizzle) | Galat basis data dan pustaka sering memuat nilai kolom di pesannya; menyaring kunci saja tidak menangkapnya |
+| K-312 | Dari galat PostgreSQL yang dicatat hanya kode, nama batasan, dan tabel; `detail` tidak | `detail` memuat nilai baris yang melanggar, misalnya nomor telepon |
+| K-313 | Pesan log untuk kegagalan sungguhan tetap memuat frasa yang dijaga tes penutup (`gagal memproses notifikasi`, `galat tak terduga`); kejadian yang wajar (webhook bertanda tangan salah) tidak | Penjaga log di tes peramban dan uji beban tetap menangkap kegagalan tanpa salah tangkap |
+| K-314 | Peringatan sistem disimpan di tabel `peringatan`, satu baris terbuka per jenis dan kunci, dengan hitungan kejadian | Seribu webhook gagal tidak boleh menjadi seribu baris atau seribu pesan ke orang yang berjaga |
+| K-315 | `laporkan()` tidak pernah melempar galat dan berjalan di luar transaksi pemanggil | Pemantauan yang rusak tidak boleh menggagalkan pembayaran atau pengiriman tiket |
+| K-316 | Peringatan diteruskan worker ke saluran jaga lewat adapter (`ADAPTER_PERINGATAN`: tiruan atau webhook berisi `{"text": …}`); diteruskan ulang paling cepat tiap 60 menit bila kejadiannya bertambah | Bentuk webhook itu diterima Slack, Google Chat, dan banyak layanan lain tanpa memilih penyedia sekarang. Teks yang diteruskan sudah disaring dari data pribadi |
+| K-317 | Tiap tugas worker mencatat detak (`detak_worker`); tugas dianggap terlambat setelah tiga kali jedanya (minimal 2 menit). `GET /api/sehat/worker` menjawab 503 bila ada yang terlambat | Worker yang mati diam-diam adalah kegagalan paling mahal: kursi tidak dilepas dan tiket tidak terkirim. Alamat itu untuk pemantau luar |
+| K-318 | Galat yang tidak tertangkap saat melayani permintaan dicatat lewat `onRequestError` (`src/instrumentation.ts`) dengan pola rute, bukan alamat lengkap | Alamat lengkap memuat kode booking dan token tiket |
+| K-319 | Tidak memakai layanan pemantauan galat pihak ketiga | Memilihnya berarti mengirim data ke penyedia baru; itu keputusan PO. Log terstruktur dan tabel peringatan bisa disambungkan ke layanan mana pun nanti |
+| K-320 | Tes lama yang disesuaikan: `pembayaran.test.ts` "webhook dengan tanda tangan salah ditolak dan tidak mengubah apa pun" kini mengecualikan tabel `peringatan` dari perbandingan dan menegaskan ada tepat satu peringatan `webhook_ditolak` berhitungan 3 | Webhook yang ditolak sekarang sengaja meninggalkan jejak peringatan. Semua tabel lain tetap dibandingkan utuh, jadi jaminannya tidak berkurang |
+
+## Pengingat keberangkatan P-10 (Tahap 4)
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-330 | Pengingat masuk antrean pengiriman yang sama dengan e-tiket (`pengiriman`, jenis `pengingat_24` dan `pengingat_3`), diantrekan worker tiap 5 menit | Percobaan ulang, cadangan SMS, dan pencatatan sudah ada di antrean itu |
+| K-331 | Satu pengingat per pesanan, jenis, dan kanal, dijaga indeks unik sebagian di basis data | Worker yang berjalan dua kali atau dua worker sekaligus tidak mengirim pengingat ganda |
+| K-332 | Pengingat yang baru bisa dikirim setelah batas terlambatnya lewat ditandai gagal tanpa cadangan SMS dan tanpa peringatan | Pengingat "3 jam lagi" yang tiba setelah bus berangkat lebih buruk daripada tidak ada |
+| K-333 | Tiket yang terbit setelah waktu pengingatnya lewat tidak mendapat pengingat itu | Orang yang membeli dua jam sebelum berangkat baru saja menerima e-tiketnya |
+
+## Pindai tanpa sinyal O-06 (Tahap 4)
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-340 | Halaman `/luring` statis dan berada di luar area `/kru` yang dijaga sesi; manifes diberikan route handler `/kru/perjalanan/[id]/luring` hanya kepada kru yang ditugaskan | Halaman harus terbuka dari simpanan ponsel tanpa server. Halamannya sendiri tidak memuat data; yang dijaga adalah datanya |
+| K-341 | Halaman disimpan service worker (`public/sw-luring.js`, cakupan `/luring`); manifes dan antrean pindaian di IndexedDB | Service worker untuk berkas, IndexedDB untuk data yang berubah. Service worker tidak pernah menyimpan manifes atau jawaban server |
+| K-342 | Halaman baru menggantikan yang tersimpan hanya setelah semua berkasnya ikut tersimpan | Rilis baru yang terunduh setengah di sinyal lemah tidak boleh membuat halaman tidak bisa dibuka di jalan |
+| K-343 | Service worker hanya didaftarkan pada build produksi | Saat pengembangan berkas berubah terus; menyimpannya menampilkan kode basi |
+| K-344 | `/luring` memakai route handler dan `fetch`, bukan server action, tanpa `import()` dan tanpa navigasi aplikasi; dijaga tes struktur | Nomor server action berubah tiap build, sedangkan halaman di ponsel bisa berumur berhari-hari. Semua kode harus sudah termuat sebelum sinyal hilang |
+| K-345 | Ponsel tidak menyimpan token QR, hanya sidiknya: SHA-256 dari garam acak per unduhan ditambah token | Ponsel yang hilang atau dipinjam tidak bisa dipakai membuat QR tiket. Garam per unduhan membuat sidik dari dua ponsel tidak bisa dicocokkan |
+| K-346 | Sinkron idempoten lewat nomor pindaian buatan ponsel (`pindai.id_klien`, unik); kiriman ulang mengembalikan hasil yang sudah tercatat | Jawaban server bisa hilang di sinyal lemah dan ponsel akan mengirim lagi |
+| K-347 | Server memeriksa ulang tiap pindaian dengan aturan pindai tersambung dan mencatat alasannya sendiri; jam ponsel dipakai sebagai jam naik tetapi dipotong ke jam server dan harus berada di jendela pindai | Server tetap sumber kebenaran. Jam ponsel bisa salah atau diubah |
+| K-348 | QR yang tidak ada di manifes ponsel dikirim tokennya saat sinkron; bila ternyata tiket sah, server mencatatnya ditolak (`tidak_di_manifes`) dan menandainya "perlu ditinjau", tidak pernah menaikkannya sendiri | Saat itu penumpang sudah ditolak atau diurus kru; menaikkannya diam-diam membuat catatan berbeda dari kenyataan |
+| K-349 | Nomor pindaian milik perjalanan lain dijawab "tidak dikenal" | Kru tidak boleh bisa membaca hasil pindai perjalanan yang bukan tugasnya dengan menebak nomor |
+| K-350 | Sinkron menolak permintaan yang asalnya (`Origin`) bukan aplikasi ini dan yang bukan JSON | Route handler tidak mendapat pengaman lintas situs bawaan server action |
+| K-351 | Manifes di ponsel terhapus sendiri 24 jam setelah jendela pindai berakhir, kecuali masih ada pindaian belum terkirim; kru bisa menghapusnya lebih dulu | Data penumpang tidak tinggal di ponsel lebih lama dari perlunya, tetapi pindaian tidak boleh hilang |
+| K-352 | Kamera pemindai dipisah menjadi `komponen/kru/kamera-qr.tsx` dan dipakai layar tersambung dan tanpa sinyal; layar tanpa sinyal membawa jsQR sejak awal | Satu jalur kamera untuk diuji; tanpa sinyal tidak ada yang bisa dimuat belakangan |
+| K-353 | Tujuan setelah login (`tujuanAman`) kini menerima `/kru`, `/loket`, `/keuangan`, dan `/luring` | Kru yang sesinya habis di jalan harus kembali ke halaman pindainya, bukan ke beranda. Tetap hanya jalur lokal |
+| K-354 | Tes peramban O-06 memutus jaringan dengan `context.setOffline(true)`, memuat ulang halaman, memindai lewat isian kode, lalu menyambung lagi; pindaian ganda dari "ponsel lain" ditiru dengan mengubah status tiket lewat SQL | Yang diuji service worker, IndexedDB, dan sinkron sungguhan. Kamera sudah diuji di tes O-04 lewat komponen yang sama |
+
+## Cadangan dan rilis (Tahap 4)
+
+| No | Keputusan | Alasan |
+| --- | --- | --- |
+| K-360 | Cadangan berkelanjutan dengan arsip WAL bawaan PostgreSQL (`archive_timeout` 5 menit) ditambah cadangan dasar harian (`pg_basebackup`), tanpa alat pihak ketiga | Batas kehilangan data 15 menit tidak bisa dicapai dengan `pg_dump` berkala. Tiga skrip pendek di `deploy/cadangan` bisa dibaca dan diuji; pgBackRest atau layanan terkelola tetap bisa menggantikannya nanti |
+| K-361 | Cadangan dasar tersambung lewat soket lokal yang dibagi antar kontainer | Tidak ada kata sandi di skrip dan tidak ada pintu replikasi ke jaringan |
+| K-362 | Hasil cadangan dasar dicatat di `detak_worker` (tugas `cadangan-dasar`); arsip WAL diperiksa worker lewat `pg_stat_archiver` | Cadangan yang macet tampil di `/admin/pemantauan` dan menjadi peringatan, tanpa alat pemantau tambahan |
+| K-363 | Latihan pemulihan (`npm run uji:pemulihan`) memakai berkas compose produksi apa adanya di proyek Docker tersendiri `horastrans-uji-pulih` | Yang diuji adalah konfigurasi yang akan dipakai, bukan tiruannya. Basis data kerja tidak tersentuh |
+| K-364 | Satu image untuk web, worker, dan migrasi; worker dan migrasi dijalankan dengan `tsx` dari sumber | Sama dengan cara ketiganya dijalankan dan diuji selama pengembangan. Image lebih besar, tetapi tidak ada jalur build kedua yang belum teruji |
+| K-365 | Caddy di depan aplikasi untuk HTTPS | Sertifikat otomatis tanpa skrip pembaruan; konfigurasinya belasan baris |
+| K-366 | Halaman kebijakan privasi dan syarat layanan berupa draf bertanda jelas, tidak diindeks mesin pencari, dengan isian PO yang ditandai; angka refund dan batas waktu dibaca dari aturan layanan yang berlaku | Dokumen hukum bukan keputusan teknis. Angka yang dibaca langsung tidak bisa berbeda dari yang dihitung sistem |
+| K-367 | `pulihkan.sh` menerima titik waktu berbentuk `2027-01-15T02:30:00Z` dan menuliskannya ke PostgreSQL sebagai `2027-01-15 02:30:00+00` | PostgreSQL 18 menolak akhiran "Z" di `recovery_target_time` karena pengaturan itu dibaca sebelum daftar singkatan zona waktu dimuat. Ditemukan oleh latihan pemulihan: kontainer menyala ulang terus dengan "invalid value for parameter". Latihan kini berhenti dengan log PostgreSQL bila kontainer gagal menyala tiga kali |
+| K-368 | Cadangan dasar yang gagal dicoba lagi 15 menit kemudian, bukan pada putaran harian berikutnya | Satu kegagalan sesaat tidak boleh membuat cadangan dasar berumur dua hari |
+| K-369 | Tes peramban Tahap 4 memeriksa dokumen yang tampak saja (`filter({ visible: true })`) | Dengan Cache Components, Next menyimpan halaman sebelumnya secara tersembunyi; dua dokumen draf ada di DOM sesudah berpindah lewat tautan kaki halaman |
+| K-370 | Berkas compose produksi memakai nama proyek `horastrans-produksi`, bukan `horastrans` | Proyek pengembangan bernama `horastrans` dengan volume `horastrans_pgdata`. Nama yang sama membuat berkas produksi memakai volume basis data pengembangan bila dicoba di mesin pengembang |
+| K-371 | Layanan `cadangan` menunggu tabel `detak_worker` ada (paling lama 5 menit) sebelum cadangan dasar pertamanya | Ditemukan saat mencoba image: cadangan pertama berjalan sebelum migrasi, sehingga hasilnya tidak tercatat dan pemantauan baru menampilkannya sehari kemudian. Batas 5 menit menjaga cadangan tetap berjalan walau skema tidak pernah terpasang |
+| K-372 | `NPM_CONFIG_UPDATE_NOTIFIER=false` di image | `npx` menghubungi registry tiap kontainer menyala hanya untuk menawarkan versi npm baru |

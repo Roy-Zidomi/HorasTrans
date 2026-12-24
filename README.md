@@ -96,7 +96,36 @@ npm run worker -- --sekali   # menjalankan semua tugas satu kali lalu keluar
 | cek-pembayaran | 60 detik | Menanyakan status pembayaran yang notifikasinya mungkin tidak sampai, termasuk dana terlambat |
 | kirim-tiket | 20 detik | Mengirim dan mengulang kiriman e-tiket; WhatsApp yang gagal diganti SMS |
 | perpanjang-perjalanan | 1 jam | Menyiapkan perjalanan 90 hari ke depan |
+| pengingat | 5 menit | P-10: mengantrekan pengingat 24 jam dan 3 jam sebelum berangkat; dikirim tugas kirim-tiket |
+| teruskan-peringatan | 60 detik | Mengirim peringatan sistem yang baru ke saluran jaga (`ADAPTER_PERINGATAN`) |
+| periksa-arsip | 5 menit | Mencatat peringatan bila arsip cadangan basis data macet; diam bila arsip tidak diaktifkan |
 | bersihkan-login | 30 menit | Membuang sisa tantangan login dan penghitung percobaan |
+
+Tiap tugas mencatat kapan terakhir selesai. `GET /api/sehat/worker` menjawab 503 bila ada tugas yang terlambat, dan halaman **Pemantauan** di panel admin menampilkannya.
+
+### Pemantauan dan log
+
+- `/admin/pemantauan`: keadaan worker, pesan ke penumpang, webhook pembayaran, arsip cadangan, dan peringatan yang belum ditangani. Untuk memunculkan peringatan saat mencoba: pesan dengan email yang memuat `+gagal` dan nomor telepon berakhiran `00000` (pengirim tiruan menggagalkannya), bayar, lalu jalankan worker sampai kirimannya menyerah.
+- Log server satu baris JSON per kejadian dan tidak memuat nama, email, nomor telepon, atau token.
+
+### Jadwal yang dijual di web
+
+Di **Jadwal**, tiap jadwal bisa dijadikan "Hanya loket". Jadwal itu hilang dari pencarian web tetapi tetap dijual di `/loket`. Percontohan menjual jadwal Pagi dari kedua arah saja.
+
+### Pindai tanpa sinyal (O-06)
+
+Halaman `/luring` menyimpan dirinya dan manifes ke ponsel, lalu memindai tanpa server. Penyimpanan halaman hanya aktif pada hasil build, jadi untuk mencobanya:
+
+```bash
+npm run build && npm run start
+```
+
+1. Masuk sebagai kru, buka perjalanan yang ditugaskan, pilih **Simpan untuk tanpa sinyal**, tunggu "Halaman ini bisa dibuka tanpa sinyal".
+2. Di alat pengembang peramban pilih Network, Offline, lalu muat ulang. Halaman tetap terbuka.
+3. Pindai atau isi kode QR; pindaian menumpuk di ponsel.
+4. Kembalikan sambungan: pindaian terkirim sendiri dan server memeriksa ulang.
+
+Dengan `npm run dev` halaman tetap bekerja selama tabnya terbuka, tetapi tidak bisa dimuat ulang tanpa sambungan.
 
 ### Midtrans sandbox (opsional)
 
@@ -114,6 +143,7 @@ npm test                 # keduanya
 npm run simulasi:hari    # gerbang Tahap 3: satu hari penuh sampai rekonsiliasi, dengan laporan
 npm run test:e2e         # Playwright pada hasil build (basis data horastrans_e2e)
 npm run uji:beban        # 500 pengguna bersamaan lewat HTTP (basis data horastrans_beban)
+npm run uji:pemulihan    # latihan pemulihan basis data dari cadangan, sekitar 12 menit (Docker)
 npm run typecheck
 npm run lint
 ```
@@ -125,6 +155,17 @@ Tes end-to-end ditutup dengan pemeriksaan log server (`tests/e2e/.server.log`): 
 Tes pindai QR di Playwright memakai kamera tiruan Chromium: video berisi QR tiket yang baru dijual diputar sebagai kamera (`tests/e2e/kamera-tiruan.ts`).
 
 Nama tes memuat ID kebutuhan PRD (misalnya `P-03`, `O-03`, `O-07`) atau nomor aturan (`Aturan 1` sampai `Aturan 12`).
+
+## Cadangan dan rilis
+
+Belum ada yang dirilis. Persiapannya:
+
+- [docs/CADANGAN.md](docs/CADANGAN.md): cara cadangan bekerja, cara memulihkan, dan hasil latihan pemulihan.
+- [docs/RILIS.md](docs/RILIS.md): langkah memasang di server dengan `deploy/docker-compose.produksi.yml`.
+- [docs/DAFTAR-PERIKSA-RILIS.md](docs/DAFTAR-PERIKSA-RILIS.md): yang harus selesai dan dijawab PO sebelum penjualan dibuka.
+- [docs/panduan/](docs/panduan/): panduan singkat untuk admin, petugas loket, dan kru.
+
+Memperbarui salinan lama: `npm install`, lalu `npm run db:migrate` (migrasi `0006_kesiapan_rilis`). Variabel baru di `.env`: `ADAPTER_PERINGATAN` dan `URL_WEBHOOK_PERINGATAN`, keduanya boleh kosong.
 
 ## Perintah lain
 
@@ -144,8 +185,9 @@ Lihat [.env.example](.env.example). Yang wajib: `DATABASE_URL`, `AUTH_SECRET`, `
 
 ## Yang sengaja belum ada
 
-- Pembayaran nyata dan pesan sungguhan. Pengirim email, WhatsApp, dan SMS yang sebenarnya menunggu pilihan penyedia.
+- Pembayaran nyata dan pesan sungguhan. Pengirim email, WhatsApp, dan SMS yang sebenarnya menunggu pilihan penyedia; sampai itu ada, e-tiket dan pengingat tidak sampai ke penumpang.
+- Rilis ke server. Konfigurasinya disiapkan di `deploy/`, belum dijalankan.
 - Pengiriman dana refund oleh aplikasi. Keuangan mengirim dananya sendiri lalu mencatat saluran dan nomor buktinya; aplikasi tidak memanggil API refund gateway dan tidak menyimpan nomor rekening.
-- Pindai tanpa sinyal (O-06), pengingat keberangkatan (P-10), dan atur ulang kata sandi penumpang.
+- Atur ulang kata sandi penumpang.
 - Pembatalan tiket dari layar loket, penggantian kontak pesanan oleh staf, dan laporan penyelesaian Midtrans untuk rekonsiliasi.
 - Semua yang ada di kolom "Ditunda" pada PRD.
