@@ -81,7 +81,19 @@ export function smsTiket(r: RincianPesanan, tautan: string): string {
 // Pemberitahuan perubahan ke penumpang (O-05, O-07)
 // ---------------------------------------------------------------------------
 
-export const JENIS_KABAR = ["bus_diganti", "kursi_diganti", "perjalanan_batal", "refund_po", "refund_selesai", "pengingat_24", "pengingat_3"] as const;
+export const JENIS_KABAR = [
+  "bus_diganti",
+  "kursi_diganti",
+  "perjalanan_batal",
+  "refund_po",
+  "refund_selesai",
+  "pengingat_24",
+  "pengingat_3",
+  // PRD "Panel admin": perubahan oleh admin yang sampai ke penumpang.
+  "jadwal_dipindah",
+  "jam_diubah",
+  "titik_pindah",
+] as const;
 export type JenisKabar = (typeof JENIS_KABAR)[number];
 /** Bahan isi pemberitahuan. Hanya nomor polisi, nomor kursi, alasan, dan nilai uang; tanpa data pribadi. */
 export type DataKabar = Record<string, string | number | null>;
@@ -146,6 +158,41 @@ export function isiKabar(jenis: JenisKabar, r: RincianPesanan, data: DataKabar):
         ...(teksDari(data, "alasan") ? [`Alasan: ${teksDari(data, "alasan")}.`] : []),
         nilai ? `Dana ${nilai} dikembalikan penuh, termasuk biaya layanan. Tim kami akan menghubungi Anda untuk pengirimannya.` : "Pesanan ini belum dibayar, jadi tidak ada dana yang perlu dikembalikan.",
         "Mohon maaf atas perubahan ini.",
+      ],
+    };
+  }
+  if (jenis === "jadwal_dipindah") {
+    const kursi = r.tiket.filter((t) => t.status === "terjual").map((t) => t.nomorKursi);
+    return {
+      judul: "Pesanan dipindahkan ke jadwal lain",
+      kalimat: [
+        `Pesanan Anda dipindahkan ke keberangkatan ${ruas}. Sebelumnya: ${teksDari(data, "dari")}.`,
+        ...(kursi.length > 0 ? [`Kursi sekarang: ${kursi.join(", ")}.`] : []),
+        ...(teksDari(data, "alasan") ? [`Alasan: ${teksDari(data, "alasan")}.`] : []),
+        "E-tiket dan QR Anda tetap berlaku. Buka tautan tiket untuk melihat jam dan kursi terbaru.",
+      ],
+    };
+  }
+  if (jenis === "jam_diubah") {
+    return {
+      judul: "Jam berangkat berubah",
+      kalimat: [
+        `Jam berangkat perjalanan ${r.kotaNaik.nama} – ${r.kotaTurun.nama} Anda berubah dari ${teksDari(data, "jamLama")} menjadi ${berangkat(r)}.`,
+        ...(teksDari(data, "alasan") ? [`Alasan: ${teksDari(data, "alasan")}.`] : []),
+        "E-tiket dan QR Anda tetap berlaku. Bila jam baru tidak cocok, Anda boleh membatalkan pesanan ini dengan refund penuh sebelum bus berangkat, lewat halaman pesanan.",
+        "Mohon maaf atas perubahan ini.",
+      ],
+    };
+  }
+  if (jenis === "titik_pindah") {
+    const turun = teksDari(data, "peran") === "turun";
+    const titik = turun ? r.titikTurun : r.titikNaik;
+    return {
+      judul: turun ? "Titik turun pindah" : "Titik naik pindah",
+      kalimat: [
+        `Titik ${turun ? "turun" : "naik"} ${titik.nama} untuk perjalanan ${ruas} pindah ke ${titik.alamat}.`,
+        ...(teksDari(data, "alamatLama") ? [`Alamat sebelumnya: ${teksDari(data, "alamatLama")}.`] : []),
+        "Jam berangkat dan nomor kursi Anda tidak berubah.",
       ],
     };
   }

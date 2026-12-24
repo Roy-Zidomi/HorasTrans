@@ -15,7 +15,9 @@ import type { RencanaHapus } from "@/lib/rencana";
 import { catatAudit } from "../audit";
 import { wajibIzin, type Aktor } from "../izin";
 import { idData, teks, urai, z } from "../validasi";
+import { log } from "../log";
 import { tiketAktifDiKota, tulisTiket } from "./dampak";
+import { antrekanKabar, prosesAntrean } from "./pengiriman";
 
 type AktorMungkin = Aktor | null | undefined;
 
@@ -107,7 +109,8 @@ export async function pilihanKota(aktor: AktorMungkin, opsi: { termasukNonaktif?
     .orderBy(asc(kota.nama));
 }
 
-export type RincianKota = { kota: Kota; titik: TitikNaik[]; rute: { id: number; nama: string; aktif: boolean }[] };
+/** `pesananMendatang`: pesanan berlaku yang penumpangnya belum naik (atau belum turun) di titik ini. Mereka diberi tahu bila titiknya pindah. */
+export type RincianKota = { kota: Kota; titik: (TitikNaik & { pesananMendatang: number })[]; rute: { id: number; nama: string; aktif: boolean }[] };
 
 export async function ambilKota(aktor: AktorMungkin, id: number): Promise<RincianKota> {
   wajibIzin(aktor, "master:lihat");
@@ -122,7 +125,8 @@ export async function ambilKota(aktor: AktorMungkin, id: number): Promise<Rincia
       .where(eq(ruteKota.kotaId, id))
       .orderBy(asc(rute.nama)),
   ]);
-  return { kota: baris, titik, rute: dipakai };
+  const terkena = await Promise.all(titik.map((t) => pesananTerkenaTitik(db, t.id)));
+  return { kota: baris, titik: titik.map((t, i) => ({ ...t, pesananMendatang: terkena[i]!.length })), rute: dipakai };
 }
 
 // ---------------------------------------------------------------------------
@@ -309,6 +313,24 @@ export async function aktifkanKota(aktor: AktorMungkin, id: number): Promise<{ p
 // Tulis: titik naik
 // ---------------------------------------------------------------------------
 
+/**
+ * Pesanan yang masih berlaku dan penumpangnya belum sampai di titik ini: belum berangkat dari
+ * kota naiknya (titik naik) atau belum tiba di kota turunnya (titik turun).
+ */
+async function pesananTerkenaTitik(dbx: Tx | typeof db, titikId: number): Promise<{ id: string; email: string | null; telepon: string; peran: "naik" | "turun" }[]> {
+  const baris = await dbx.execute<{ id: string; email: string | null; telepon: string; peran: "naik" | "turun" }>(sql`
+    SELECT p.id, p.email, p.telepon, CASE WHEN p.titik_naik_id = ${titikId} THEN 'naik' ELSE 'turun' END AS peran
+    FROM pesanan p
+    JOIN perjalanan j ON j.id = p.perjalanan_id AND j.status = 'terjadwal'
+    JOIN perjalanan_kota n ON n.perjalanan_id = p.perjalanan_id AND n.urutan = p.urutan_naik
+    JOIN perjalanan_kota t ON t.perjalanan_id = p.perjalanan_id AND t.urutan = p.urutan_turun
+    WHERE p.status = 'terbit'
+      AND ((p.titik_naik_id = ${titikId} AND n.berangkat_pada > now()) OR (p.titik_turun_id = ${titikId} AND p.titik_naik_id <> ${titikId} AND t.tiba_pada > now()))
+    ORDER BY p.id
+  `);
+  return [...baris];
+}
+
 function ringkasTitik(t: Pick<TitikNaik, "nama" | "alamat" | "lintang" | "bujur" | "aktif">) {
   return { nama: t.nama, alamat: t.alamat, lintang: t.lintang, bujur: t.bujur, aktif: t.aktif };
 }
@@ -343,7 +365,7 @@ export async function simpanTitikNaik(aktor: AktorMungkin, masukan: unknown): Pr
     aktif: data.aktif,
   };
   try {
-    return await db.transaction(async (tx) => {
+    const hasil = await db.transaction(async (tx) => {
       const [k] = await tx.select().from(kota).where(eq(kota.id, data.kotaId));
       if (!k) throw new GalatTidakDitemukan("Kota");
 
@@ -356,7 +378,7 @@ export async function simpanTitikNaik(aktor: AktorMungkin, masukan: unknown): Pr
           ringkasan: `Menambah titik naik ${baru!.nama} di ${k.nama}.`,
           sesudah: ringkasTitik(baru!),
         });
-        return { id: baru!.id, pesan: `Titik naik ${baru!.nama} ditambahkan` };
+        return { id: baru!.id, pesan: `Titik naik ${baru!.nama} ditambahkan`, diberiTahu: 0 };
       }
 
       const [lama] = await tx
@@ -378,8 +400,29 @@ export async function simpanTitikNaik(aktor: AktorMungkin, masukan: unknown): Pr
         sebelum: ringkasTitik(lama),
         sesudah: ringkasTitik(baru!),
       });
-      return { id: lama.id, pesan: `Titik naik ${baru!.nama} disimpan` };
+      // PRD "Panel admin": penumpang diberi tahu bila titik naiknya pindah. Pemberitahuan diantrekan
+      // di transaksi yang sama, jadi titik yang pindah tanpa pemberitahuan tidak mungkin tersimpan.
+      let diberiTahu = 0;
+      if (pindah) {
+        const terkena = await pesananTerkenaTitik(tx, lama.id);
+        const sekarang = new Date();
+        for (const p of terkena) await antrekanKabar(tx, p, sekarang, "titik_pindah", { peran: p.peran, alamatLama: lama.alamat });
+        diberiTahu = terkena.length;
+      }
+      return {
+        id: lama.id,
+        pesan: diberiTahu > 0 ? `Titik naik ${baru!.nama} disimpan. ${diberiTahu} pesanan diberi tahu alamat barunya` : `Titik naik ${baru!.nama} disimpan`,
+        diberiTahu,
+      };
     });
+    if (hasil.diberiTahu > 0) {
+      try {
+        await prosesAntrean({ maks: 200 });
+      } catch (e) {
+        log.waspada("pengiriman.ditunda", "pemberitahuan titik naik pindah belum terkirim; worker akan mencobanya lagi", {}, e);
+      }
+    }
+    return { id: hasil.id, pesan: hasil.pesan };
   } catch (e) {
     tangkapNamaKembar(e, "titik_naik_nama_unik", "nama", `Kota ini sudah punya titik naik bernama ${data.nama}.`);
   }

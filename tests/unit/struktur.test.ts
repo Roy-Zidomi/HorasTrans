@@ -189,6 +189,11 @@ describe("Aturan 3, 9, dan 11 struktur: pesanan hanya dibuka pemiliknya, tiket h
     expect(semua.filter((f) => /\bprosesKabar\(/.test(baca(f))).map(relatif).sort()).toEqual(["server/layanan/pembayaran.ts", "server/layanan/pesanan.ts"]);
     // Pintu tunai (O-03): hanya layanan loket yang memanggilnya, setelah petugas mencatat uang yang diterima.
     expect(semua.filter((f) => /\bterbitkanTunai\(/.test(baca(f))).map(relatif).sort()).toEqual(["server/layanan/loket.ts", "server/layanan/pembayaran.ts"]);
+    // Pintu pindah jadwal: hanya layanan pesanan staf yang memanggilnya, dan di dalamnya hanya tiket yang sudah terjual yang disentuh.
+    expect(semua.filter((f) => /\bpindahkanTiketTerjual\(/.test(baca(f))).map(relatif).sort()).toEqual(["server/layanan/pembayaran.ts", "server/layanan/pesanan-staf.ts"]);
+    const pindah = baca(path.join(AKAR, "server/layanan/pembayaran.ts")).split("export async function pindahkanTiketTerjual(")[1]!.split("\nexport ")[0]!;
+    expect(pindah).toMatch(/eq\(tiket\.status, "terjual"\)/);
+    expect(pindah).toMatch(/keluar\.length !== id\.length/);
     // Halaman, komponen, server action, dan route handler tidak mengimpor adapter pembayaran secara langsung.
     const pelanggar = semua.filter((f) => /[\\/](app|komponen)[\\/]/.test(f) && /@\/server\/adapter\/(?!jenis")/.test(baca(f))).map(relatif);
     expect(pelanggar).toEqual([]);

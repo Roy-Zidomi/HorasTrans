@@ -93,6 +93,8 @@ export type RincianPesanan = {
   dibayarPada: Date | null;
   terbitPada: Date | null;
   dibatalkanPada: Date | null;
+  /** Terisi bila Horas Trans mengubah jam berangkat setelah pesanan dibuat: pemesan boleh refund penuh. */
+  jadwalDiubahPada: Date | null;
   tiket: TiketRinci[];
   /** Percobaan bayar yang masih menunggu; hanya ada selama pesanan menunggu bayar. */
   bayarBerjalan: BayarBerjalan | null;
@@ -162,6 +164,7 @@ export async function muatRincian(dbx: DbAtauTx, p: Pesanan, sekarang: Date): Pr
     dibayarPada: p.dibayarPada,
     terbitPada: p.terbitPada,
     dibatalkanPada: p.dibatalkanPada,
+    jadwalDiubahPada: p.jadwalDiubahPada,
     tiket: daftarTiket.map((t) => ({
       id: t.id,
       nomorKursi: t.nomorKursi,

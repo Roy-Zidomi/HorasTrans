@@ -34,6 +34,8 @@ export const IZIN = {
   "pemantauan:lihat": ["admin"],
   /** Tahap 4: menandai peringatan sudah ditangani. */
   "pemantauan:kelola": ["admin"],
+  /** PRD "Panel admin", baris Pesanan: mencari semua pesanan, membetulkan kontak dan nama penumpang, memindahkan jadwal, dan membatalkan dengan alasan. */
+  "pesanan:kelola": ["admin"],
   /** O-03: menjual tiket tunai di loket dan mencetaknya. Admin menambah pesanan lewat layar yang sama (PRD "Panel admin"). */
   "loket:jual": ["loket", "admin"],
   /** O-04: membuka manifes. Kru: hanya perjalanan yang ditugaskan kepadanya. */

@@ -504,7 +504,7 @@ export type PratinjauBatal = {
   /** Null untuk pesanan yang belum dibayar: tidak ada dana yang perlu dikembalikan. */
   refund: {
     alasan: AlasanRefund;
-    tingkat: TingkatRefund | "dibatalkan_po";
+    tingkat: TingkatRefund | "dibatalkan_po" | "jadwal_diubah";
     keterangan: string;
     persen: number;
     dasar: number;
@@ -517,9 +517,9 @@ export type PratinjauBatal = {
   tingkatan: { keterangan: string; persen: number; berlaku: boolean }[];
 };
 
-type DataBatal = Omit<PratinjauBatal, "kode" | "status">;
+export type DataBatal = Omit<PratinjauBatal, "kode" | "status">;
 
-async function hitungBatal(dbx: Tx | typeof db, p: Pesanan, sekarang: Date): Promise<DataBatal> {
+export async function hitungBatal(dbx: Tx | typeof db, p: Pesanan, sekarang: Date): Promise<DataBatal> {
   const ruas = await muatRuas(dbx, p.perjalananId, p.urutanNaik, p.urutanTurun);
   if (!ruas) throw new Error(`Ruas pesanan ${p.kodeBooking} tidak ditemukan.`);
   const { aturan } = await aturanJual(dbx, ruas.kotaNaik.id, ruas.kotaTurun.id);
@@ -528,7 +528,8 @@ async function hitungBatal(dbx: Tx | typeof db, p: Pesanan, sekarang: Date): Pro
   if (p.status === "menunggu_bayar") return { ...dasarKosong, bisa: true, halangan: null };
   if (p.status !== "terbit") return { ...dasarKosong, bisa: false, halangan: "Pesanan ini sudah tidak bisa dibatalkan." };
 
-  const harga = (await dbx.select({ harga: tiket.harga }).from(tiket).where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terjual")))).map((t) => t.harga);
+  const berlaku = await dbx.select({ harga: tiket.harga, statusNaik: tiket.statusNaik }).from(tiket).where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terjual")));
+  const harga = berlaku.map((t) => t.harga);
 
   // Perjalanan dibatalkan PO: 100% termasuk biaya layanan, kapan pun.
   if (ruas.statusPerjalanan === "dibatalkan") {
@@ -543,6 +544,33 @@ async function hitungBatal(dbx: Tx | typeof db, p: Pesanan, sekarang: Date): Pro
         alasan: "dibatalkan_po",
         tingkat: "dibatalkan_po",
         keterangan: "Perjalanan dibatalkan Horas Trans",
+        persen: aturan.persenRefundDibatalkanPo,
+        dasar: p.total,
+        nilai,
+        dipotong: p.total - nilai,
+      },
+    };
+  }
+
+  // Kru boleh memindai sebelum jam berangkat. Penumpang yang sudah duduk di bus tidak bisa lagi
+  // membatalkan untuk mengambil refund, berapa pun sisa waktunya.
+  if (berlaku.some((t) => t.statusNaik === "naik")) {
+    return { ...dasarKosong, dibayar: p.total, bisa: false, halangan: "Penumpang pesanan ini sudah naik bus, jadi pesanan tidak bisa dibatalkan lagi." };
+  }
+
+  // PRD "Panel admin", baris Jadwal: jam berangkat diubah setelah tiket terbit, penumpang boleh refund penuh.
+  if (p.jadwalDiubahPada && sekarang < ruas.berangkatPada) {
+    const nilai = Math.floor((p.total * aturan.persenRefundDibatalkanPo) / 100);
+    return {
+      bisa: true,
+      halangan: null,
+      dibayar: p.total,
+      berangkatPada: ruas.berangkatPada,
+      tingkatan: [],
+      refund: {
+        alasan: "dibatalkan_po",
+        tingkat: "jadwal_diubah",
+        keterangan: "Jam berangkat diubah Horas Trans",
         persen: aturan.persenRefundDibatalkanPo,
         dasar: p.total,
         nilai,
@@ -594,9 +622,15 @@ export async function batalkanPesanan(pemesan: Pemesan, kode: unknown, masukan: 
   // Pesan berisi tautan tiket bisa diteruskan; pemegang tautan saja tidak boleh membatalkan.
   wajibBuktiKontak(pemesan, awal);
   const { nilaiDisetujui } = urai(skemaBatal, masukan);
+  await tutupBayarSebelumBatal(awal, opsi);
+  return db.transaction((tx) => batalkanDalamTx(tx, awal, { nilaiDisetujui, sekarang: opsi.sekarang }));
+}
 
-  // Pesanan belum dibayar dengan pembayaran yang sedang berjalan: tutup dulu di gateway dan pastikan
-  // dananya memang belum masuk. Bila ternyata sudah, tiket terbit dan pembatalan mengikuti aturan refund.
+/**
+ * Pesanan belum dibayar dengan pembayaran yang sedang berjalan: tutup dulu di gateway dan pastikan
+ * dananya memang belum masuk. Bila ternyata sudah, tiket terbit dan pembatalan mengikuti aturan refund.
+ */
+export async function tutupBayarSebelumBatal(awal: Pesanan, opsi: { sekarang?: Date } = {}): Promise<void> {
   if (awal.status === "menunggu_bayar") {
     const [berjalan] = await db
       .select()
@@ -617,44 +651,58 @@ export async function batalkanPesanan(pemesan: Pemesan, kode: unknown, masukan: 
       }
     }
   }
+}
 
-  return db.transaction(async (tx) => {
-    await kunciPerjalanan(tx, awal.perjalananId);
-    const [p] = await tx.select().from(pesanan).where(eq(pesanan.id, awal.id)).for("update");
-    if (!p) throw new GalatAksesPesanan();
-    const sekarang = opsi.sekarang ?? (await jamBasisData(tx));
-    const hitung = await hitungBatal(tx, p, sekarang);
-    if (!hitung.bisa) throw new GalatAturan(hitung.halangan ?? "Pesanan ini sudah tidak bisa dibatalkan.");
+/**
+ * Inti pembatalan, dipakai penumpang (P-09) dan admin (PRD "Panel admin", baris Pesanan). Aturan
+ * refundnya satu: siapa pun yang menekan tombolnya, nilainya dihitung dari jam berangkat dan
+ * harus sama dengan yang dilihat sebelum disetujui.
+ */
+export async function batalkanDalamTx(
+  tx: Tx,
+  awal: Pick<Pesanan, "id" | "perjalananId">,
+  opsi: { nilaiDisetujui: number; sekarang?: Date; staf?: { nama: string; alasan: string } },
+): Promise<HasilBatal> {
+  const { nilaiDisetujui } = opsi;
+  const oleh = opsi.staf ? `admin ${opsi.staf.nama}` : "pemesan";
+  const sebab = opsi.staf ? ` Alasan: ${opsi.staf.alasan}.` : "";
+  await kunciPerjalanan(tx, awal.perjalananId);
+  const [p] = await tx.select().from(pesanan).where(eq(pesanan.id, awal.id)).for("update");
+  if (!p) throw new GalatAksesPesanan();
+  // Admin bisa memindahkan pesanan ke keberangkatan lain di antara pembacaan awal dan kunci ini.
+  if (p.perjalananId !== awal.perjalananId) throw new GalatAturan("Pesanan ini baru saja dipindahkan ke jadwal lain. Muat ulang halaman.");
+  const sekarang = opsi.sekarang ?? (await jamBasisData(tx));
+  const hitung = await hitungBatal(tx, p, sekarang);
+  if (!hitung.bisa) throw new GalatAturan(hitung.halangan ?? "Pesanan ini sudah tidak bisa dibatalkan.");
 
-    if (p.status === "menunggu_bayar") {
-      await tx.update(tiket).set({ status: "dibatalkan" }).where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terkunci")));
-      await tx.update(pembayaran).set({ status: "dibatalkan" }).where(and(eq(pembayaran.pesananId, p.id), eq(pembayaran.status, "menunggu")));
-      await tx.update(pesanan).set({ status: "dibatalkan", dibatalkanPada: sekarang }).where(eq(pesanan.id, p.id));
-      await tx.insert(peristiwaPesanan).values({ pesananId: p.id, jenis: "dibatalkan", keterangan: "Dibatalkan pemesan sebelum dibayar. Kursi dilepas.", waktu: sekarang });
-      return { status: "dibatalkan" as const, nilaiRefund: 0 };
-    }
+  if (p.status === "menunggu_bayar") {
+    await tx.update(tiket).set({ status: "dibatalkan" }).where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terkunci")));
+    await tx.update(pembayaran).set({ status: "dibatalkan" }).where(and(eq(pembayaran.pesananId, p.id), eq(pembayaran.status, "menunggu")));
+    await tx.update(pesanan).set({ status: "dibatalkan", dibatalkanPada: sekarang }).where(eq(pesanan.id, p.id));
+    await tx.insert(peristiwaPesanan).values({ pesananId: p.id, jenis: "dibatalkan", keterangan: `Dibatalkan ${oleh} sebelum dibayar. Kursi dilepas.${sebab}`, waktu: sekarang });
+    return { status: "dibatalkan" as const, nilaiRefund: 0 };
+  }
 
-    const r = hitung.refund!;
-    if (r.nilai !== nilaiDisetujui) {
-      throw new GalatAplikasi("REFUND_BERUBAH", `Nilai refund sekarang ${formatRupiah(r.nilai)} (${r.persen}%). Periksa lagi sebelum menyetujui pembatalan.`);
-    }
-    const lunas = await pembayaranPokok(tx, p.id);
-    if (!lunas) throw new Error(`Pesanan ${p.kodeBooking} berstatus terbit tanpa pembayaran lunas.`);
+  const r = hitung.refund!;
+  if (r.nilai !== nilaiDisetujui) {
+    throw new GalatAplikasi("REFUND_BERUBAH", `Nilai refund sekarang ${formatRupiah(r.nilai)} (${r.persen}%). Periksa lagi sebelum menyetujui pembatalan.`);
+  }
+  const lunas = await pembayaranPokok(tx, p.id);
+  if (!lunas) throw new Error(`Pesanan ${p.kodeBooking} berstatus terbit tanpa pembayaran lunas.`);
 
-    // Kursi dijual lagi dan QR tidak berlaku (diagram PRD "Dibatalkan").
-    await tx.update(tiket).set({ status: "dibatalkan" }).where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terjual")));
-    const status = r.nilai > 0 ? ("refund" as const) : ("dibatalkan" as const);
-    if (r.nilai > 0) {
-      await tx.insert(refund).values({ pesananId: p.id, pembayaranId: lunas.id, alasan: r.alasan, dasar: r.dasar, persen: r.persen, nilai: r.nilai });
-    }
-    await tx.update(pesanan).set({ status, dibatalkanPada: sekarang }).where(eq(pesanan.id, p.id));
-    await tx.insert(peristiwaPesanan).values({
-      pesananId: p.id,
-      jenis: "dibatalkan",
-      keterangan: `Dibatalkan pemesan. ${r.keterangan}: refund ${r.persen}% = ${formatRupiah(r.nilai)}.`,
-      data: { alasan: r.alasan, tingkat: r.tingkat, persen: r.persen, dasar: r.dasar, nilai: r.nilai },
-      waktu: sekarang,
-    });
-    return { status, nilaiRefund: r.nilai };
+  // Kursi dijual lagi dan QR tidak berlaku (diagram PRD "Dibatalkan").
+  await tx.update(tiket).set({ status: "dibatalkan" }).where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terjual")));
+  const status = r.nilai > 0 ? ("refund" as const) : ("dibatalkan" as const);
+  if (r.nilai > 0) {
+    await tx.insert(refund).values({ pesananId: p.id, pembayaranId: lunas.id, alasan: r.alasan, dasar: r.dasar, persen: r.persen, nilai: r.nilai });
+  }
+  await tx.update(pesanan).set({ status, dibatalkanPada: sekarang }).where(eq(pesanan.id, p.id));
+  await tx.insert(peristiwaPesanan).values({
+    pesananId: p.id,
+    jenis: "dibatalkan",
+    keterangan: `Dibatalkan ${oleh}. ${r.keterangan}: refund ${r.persen}% = ${formatRupiah(r.nilai)}.${sebab}`,
+    data: { alasan: r.alasan, tingkat: r.tingkat, persen: r.persen, dasar: r.dasar, nilai: r.nilai },
+    waktu: sekarang,
   });
+  return { status, nilaiRefund: r.nilai };
 }

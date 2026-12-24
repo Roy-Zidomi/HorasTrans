@@ -510,6 +510,11 @@ export const pesanan = pgTable(
     kunciIdempoten: text("kunci_idempoten"),
     /** Dinaikkan untuk mematikan tautan tiket yang sudah beredar. */
     versiAkses: integer("versi_akses").notNull().default(1),
+    /**
+     * Diisi saat Horas Trans mengubah jam berangkat perjalanan yang tiketnya sudah terbit
+     * (PRD "Panel admin", baris Jadwal). Selama terisi, pemesan boleh membatalkan dengan refund penuh.
+     */
+    jadwalDiubahPada: waktu("jadwal_diubah_pada"),
     ...cap,
   },
   (t) => [

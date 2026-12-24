@@ -307,6 +307,36 @@ export async function terbitkanTunai(tx: Tx, p: Pesanan, petugas: Aktor, sekaran
  * ganda (keduanya dikembalikan 100% dan tidak pernah menjadi dasar tiket). Refund pembatalan
  * dicatat atas pembayaran ini.
  */
+/**
+ * Memindahkan tiket yang SUDAH terjual ke keberangkatan dan kursi lain (Panel admin › Pesanan › Ubah jadwal).
+ * Bukan pintu penerbitan: tiket yang belum dibayar tidak pernah menjadi terjual lewat sini (Aturan 3),
+ * karena hanya baris berstatus terjual yang disentuh dan jumlahnya harus sama dengan kursi yang diminta.
+ *
+ * Tiket mengikuti pesanannya lewat foreign key (ON UPDATE CASCADE). Selama berpindah, tiket dikeluarkan
+ * dulu dari exclusion constraint supaya nomor kursi lama tidak diadu dengan penumpang di keberangkatan
+ * tujuan; begitu nomor barunya terpasang, constraint memeriksanya lagi (Aturan 1).
+ */
+export async function pindahkanTiketTerjual(
+  tx: Tx,
+  p: Pick<Pesanan, "id">,
+  tujuan: { perjalananId: number; urutanNaik: number; urutanTurun: number; kursi: { tiketId: string; nomor: string }[] },
+): Promise<void> {
+  const id = tujuan.kursi.map((k) => k.tiketId);
+  const keluar = await tx
+    .update(tiket)
+    .set({ status: "dibatalkan" })
+    .where(and(eq(tiket.pesananId, p.id), eq(tiket.status, "terjual"), inArray(tiket.id, id)))
+    .returning({ id: tiket.id });
+  if (keluar.length !== id.length || new Set(id).size !== id.length) throw new GalatAturan("Tiket pesanan ini baru saja berubah. Muat ulang halaman.");
+  await tx.update(pesanan).set({ perjalananId: tujuan.perjalananId, urutanNaik: tujuan.urutanNaik, urutanTurun: tujuan.urutanTurun }).where(eq(pesanan.id, p.id));
+  for (const k of tujuan.kursi) {
+    await tx
+      .update(tiket)
+      .set({ nomorKursi: k.nomor, status: "terjual" })
+      .where(and(eq(tiket.id, k.tiketId), eq(tiket.pesananId, p.id)));
+  }
+}
+
 export async function pembayaranPokok(tx: Tx, pesananId: string): Promise<Pembayaran | null> {
   const [bayar] = await tx
     .select()

@@ -122,6 +122,7 @@ function daftar(): { izin: Peran[]; fungsi: Record<string, Panggil> }[] {
         "operasi.gantiBus": (a) => operasi.gantiBus(a, { perjalananId, busId: busKecilId, alasan: "Bus semula rusak" }),
         "operasi.pindahKursi": (a) => operasi.pindahKursi(a, { tiketId: tiketTanpaKursi.id, kursi: "2A" }),
         "operasi.refundTiketPo": (a) => operasi.refundTiketPo(a, { tiketId: tiketTanpaKursi.id }),
+        "operasi.ubahJamPerjalanan": (a) => operasi.ubahJamPerjalanan(a, { perjalananId, jam: "07:30", alasan: "Bus terlambat tiba" }),
         "operasi.batalkanPerjalanan": (a) => operasi.batalkanPerjalanan(a, { perjalananId, alasan: "Jalan longsor" }),
       },
     },

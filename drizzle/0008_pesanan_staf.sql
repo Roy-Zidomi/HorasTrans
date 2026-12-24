@@ -1,0 +1,1 @@
+ALTER TABLE "pesanan" ADD COLUMN "jadwal_diubah_pada" timestamp with time zone;

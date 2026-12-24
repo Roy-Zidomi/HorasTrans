@@ -39,10 +39,10 @@ import {
 } from "@/db/skema";
 import { GalatAturan, GalatTidakDitemukan, GalatValidasi } from "@/lib/galat";
 import { formatRupiah } from "@/lib/uang";
-import { formatJam, formatTanggal, formatTanggalJam } from "@/lib/waktu";
+import { formatJam, formatTanggal, formatTanggalJam, formatTanggalPanjang, tanggalWib, wibKeUtc } from "@/lib/waktu";
 import { catatAudit } from "../audit";
 import { wajibIzin } from "../izin";
-import { idData, idPilihan, urai, z } from "../validasi";
+import { idData, idPilihan, jam, urai, z } from "../validasi";
 import type { AktorMungkin } from "./bersama";
 import { pembayaranPokok, tutupPercobaanBayar } from "./pembayaran";
 import { antrekanKabar, prosesAntrean } from "./pengiriman";
@@ -637,6 +637,109 @@ export async function refundTiketPo(aktor: AktorMungkin, masukan: unknown, opsi:
     });
     return { nilai, pesan: `Tiket kursi ${t.nomorKursi} dibatalkan dan ${formatRupiah(nilai)} ditandai untuk dikembalikan. Penumpang diberi tahu.` };
   });
+  await sesudahSimpan([], opsi);
+  return hasil;
+}
+
+// ---------------------------------------------------------------------------
+// Ubah jam berangkat perjalanan yang sudah punya tiket (PRD "Panel admin", baris Jadwal)
+// ---------------------------------------------------------------------------
+
+const skemaJam = z.object({ perjalananId: idData, jam: jam("Jam berangkat baru"), alasan: alasan("Alasan perubahan jam") });
+
+export type HasilUbahJam = { pesanan: number; tiket: number; pesan: string };
+
+/**
+ * Menggeser jam berangkat satu perjalanan yang sudah punya tiket, pada tanggal yang sama.
+ * Jam di semua kota bergeser sama banyak; lama tempuh dan singgah tidak berubah.
+ *
+ * PRD: "Bila sudah ada tiket, penumpang diberi tahu dan boleh refund penuh." Setiap pesanan
+ * yang masih berlaku diberi tahu di transaksi yang sama dan ditandai berhak refund penuh
+ * (lihat hitungBatal di pesanan.ts); tidak ada yang dibatalkan otomatis.
+ *
+ * Perjalanan tanpa tiket mengikuti jadwalnya dan diubah dari halaman jadwal: pembangkit
+ * perjalanan akan mengembalikan jam perjalanan kosong ke jam jadwal.
+ */
+export async function ubahJamPerjalanan(aktor: AktorMungkin, masukan: unknown, opsi: Opsi = {}): Promise<HasilUbahJam> {
+  wajibIzin(aktor, "perjalanan:kelola");
+  const data = urai(skemaJam, masukan);
+
+  let hasil: HasilUbahJam;
+  try {
+    hasil = await db.transaction(async (tx) => {
+      await kunciPerjalanan(tx, data.perjalananId);
+      const sekarang = opsi.sekarang ?? (await jamBasisData(tx));
+      const p = await kunciBaris(tx, data.perjalananId);
+      wajibBerjalan(p, sekarang);
+      if (p.berangkatPada <= sekarang) throw new GalatAturan("Bus perjalanan ini sudah berangkat, jadi jamnya tidak bisa diubah lagi.");
+      const baru = wibKeUtc(p.tanggal, data.jam);
+      const menit = Math.round((baru.getTime() - p.berangkatPada.getTime()) / 60_000);
+      if (menit === 0) throw new GalatValidasi({ jam: ["Jam itu sama dengan jam berangkat sekarang."] });
+      if (baru <= sekarang) throw new GalatValidasi({ jam: ["Jam berangkat baru sudah lewat."] });
+      await lepasKunciPerjalanan(tx, p.id, sekarang);
+
+      const daftar = await tx
+        .select({ ps: pesanan, berangkatLama: naik.berangkatPada })
+        .from(pesanan)
+        .innerJoin(naik, and(eq(naik.perjalananId, pesanan.perjalananId), eq(naik.urutan, pesanan.urutanNaik)))
+        .where(and(eq(pesanan.perjalananId, p.id), inArray(pesanan.status, ["menunggu_bayar", "terbit"])))
+        .orderBy(asc(pesanan.id))
+        .for("update", { of: pesanan });
+      if (daftar.length === 0) {
+        throw new GalatAturan("Perjalanan ini belum punya tiket. Ubah jam berangkat di halaman jadwalnya; perjalanan tanpa tiket mengikuti jadwal.");
+      }
+      const [hitung] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(tiket)
+        .where(and(eq(tiket.perjalananId, p.id), inArray(tiket.status, ["terkunci", "terjual"])));
+      if (await tx.$count(tiket, and(eq(tiket.perjalananId, p.id), eq(tiket.statusNaik, "naik")))) {
+        throw new GalatAturan("Sudah ada penumpang yang naik bus ini, jadi jamnya tidak bisa diubah lagi.");
+      }
+
+      const geser = sql`make_interval(mins => ${menit})`;
+      await tx
+        .update(perjalanan)
+        .set({ berangkatPada: sql`${perjalanan.berangkatPada} + ${geser}`, tibaPada: sql`${perjalanan.tibaPada} + ${geser}` })
+        .where(eq(perjalanan.id, p.id));
+      await tx
+        .update(perjalananKota)
+        .set({ tibaPada: sql`${perjalananKota.tibaPada} + ${geser}`, berangkatPada: sql`${perjalananKota.berangkatPada} + ${geser}` })
+        .where(eq(perjalananKota.perjalananId, p.id));
+
+      const tulis = (saat: Date) => `${formatTanggalPanjang(tanggalWib(saat))}, ${formatJam(saat)} WIB`;
+      for (const { ps, berangkatLama } of daftar) {
+        const jamLama = tulis(berangkatLama!);
+        await tx.update(pesanan).set({ jadwalDiubahPada: sekarang }).where(eq(pesanan.id, ps.id));
+        await tx.insert(peristiwaPesanan).values({
+          pesananId: ps.id,
+          jenis: "jam_diubah",
+          keterangan: `Jam berangkat diubah Horas Trans dari ${jamLama} menjadi ${tulis(new Date(berangkatLama!.getTime() + menit * 60_000))}: ${data.alasan}. Pesanan boleh dibatalkan dengan refund penuh sebelum bus berangkat.`,
+          data: { menit },
+          waktu: sekarang,
+        });
+        await antrekanKabar(tx, ps, sekarang, "jam_diubah", { jamLama, alasan: data.alasan });
+      }
+      await catatAudit(tx, aktor, {
+        aksi: "ubah",
+        entitas: "perjalanan",
+        entitasId: p.id,
+        ringkasan: `Mengubah jam berangkat perjalanan ${tulisPerjalanan(p)} menjadi ${formatJam(baru)} (${hitung?.n ?? 0} tiket, ${daftar.length} pesanan diberi tahu). Alasan: ${data.alasan}`,
+        sebelum: { berangkatPada: p.berangkatPada.toISOString(), tibaPada: p.tibaPada.toISOString() },
+        sesudah: { berangkatPada: baru.toISOString(), tibaPada: new Date(p.tibaPada.getTime() + menit * 60_000).toISOString(), pesanan: daftar.length, tiket: hitung?.n ?? 0 },
+      });
+      return {
+        pesanan: daftar.length,
+        tiket: hitung?.n ?? 0,
+        pesan: `Jam berangkat diubah menjadi ${formatJam(baru)}. ${daftar.length} pesanan diberi tahu dan boleh refund penuh.`,
+      };
+    });
+  } catch (e) {
+    const pg = sebagaiGalatPg(e);
+    if (pg?.code === KODE_PG.eksklusiDilanggar && pg.constraint_name === "perjalanan_bus_tidak_bentrok") {
+      throw new GalatValidasi({ jam: ["Pada jam itu bus ini masih dipakai perjalanan lain. Pilih jam lain atau ganti busnya dulu."] });
+    }
+    throw e;
+  }
   await sesudahSimpan([], opsi);
   return hasil;
 }
