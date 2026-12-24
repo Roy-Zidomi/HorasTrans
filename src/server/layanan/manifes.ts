@@ -22,6 +22,7 @@ import { GalatAkses, GalatAturan, GalatTidakDitemukan } from "@/lib/galat";
 import { MAKS_SINKRON, POLA_TOKEN, VERSI_PAKET, type HasilSinkron, type JawabanSinkron, type OrangLuring, type PaketLuring } from "@/lib/luring";
 import { formatJam, formatTanggal, formatTanggalJam, tambahMenit, tanggalWib } from "@/lib/waktu";
 import { wajibIzin, type Aktor } from "../izin";
+import { laporkan } from "../pemantauan";
 import { urai, z } from "../validasi";
 import type { AktorMungkin } from "./bersama";
 import { jamBasisData } from "./ruas";
@@ -29,6 +30,15 @@ import { jamBasisData } from "./ruas";
 /** Pemindaian dibuka sejak sekian menit sebelum bus berangkat dari kota pertama sampai sekian menit setelah tiba di kota terakhir. */
 const MENIT_BUKA_SEBELUM = 6 * 60;
 const MENIT_TUTUP_SESUDAH = 12 * 60;
+/** Pindaian tanpa sinyal diterima paling lambat sekian jam setelah jam pemindaian ditutup. */
+const JAM_BATAS_SINKRON = 48;
+const LABEL_BENTROK: Record<string, string> = {
+  sudah_dipakai: "tiket sudah dipakai naik lewat pindaian lain",
+  tiket_dibatalkan: "tiket sudah dibatalkan",
+  belum_dibayar: "tiket belum dibayar",
+  perjalanan_dibatalkan: "perjalanan dibatalkan",
+  qr_tidak_cocok: "isi QR tidak cocok dengan tiketnya",
+};
 
 async function ditugaskan(dbx: DbAtauTx, aktor: Aktor, perjalananId: number): Promise<boolean> {
   const [baris] = await dbx
@@ -551,6 +561,8 @@ const skemaCatatan = z
     if (c.cara === "manual" && (c.hasil === "ditolak" || !c.tiketId)) salah("Penandaan dengan tangan harus menyebut tiketnya.");
     if (c.cara === "qr" && c.hasil !== "naik" && c.hasil !== "ditolak") salah("Pindaian QR hanya menghasilkan naik atau ditolak.");
     if (c.cara === "qr" && c.hasil === "naik" && !c.tiketId) salah("Pindaian yang diterima harus menyebut tiketnya.");
+    // Tanpa isi QR, "pindaian" hanyalah pengakuan ponsel. Penandaan tanpa QR punya jalannya sendiri (cara manual).
+    if (c.cara === "qr" && c.hasil === "naik" && !c.token) salah("Pindaian yang diterima harus menyertakan isi QR-nya. Muat ulang halaman pindai tanpa sinyal.");
   });
 
 const skemaSinkron = z.object({
@@ -569,6 +581,8 @@ const PESAN_TOLAK: Record<string, string> = {
   belum_dibayar: "Tiket ini belum dibayar, jadi belum berlaku.",
   perjalanan_dibatalkan: "Perjalanan ini dibatalkan. Tiket tidak berlaku.",
   di_luar_jendela: "Jam pindaian di ponsel berada di luar jam pemindaian perjalanan ini. Periksa jam ponsel.",
+  terlambat_sinkron: `Pindaian ini baru sampai ke server lebih dari ${JAM_BATAS_SINKRON} jam setelah jam pemindaian ditutup, jadi tidak dicatat. Laporkan ke admin.`,
+  qr_tidak_cocok: "Isi QR yang dikirim ponsel tidak cocok dengan tiketnya, jadi tidak dicatat sebagai naik.",
   tidak_di_manifes: "Tiket ini sah untuk perjalanan ini tetapi belum ada di manifes ponsel saat dipindai. Bila penumpangnya ikut naik, tandai naik dari manifes.",
 };
 
@@ -597,7 +611,11 @@ async function jawabanTercatat(dbx: DbAtauTx, idKlien: string, perjalananId: num
   return { idKlien, status, alasan: b.alasan, pesan: PESAN_TOLAK[b.alasan ?? ""] ?? null, penumpang: orang };
 }
 
-async function prosesCatatan(tx: Tx, aktor: Aktor, p: PerjalananSinkron, c: CatatanMasuk, sekarang: Date): Promise<JawabanSinkron> {
+/** Ponsel mengizinkan naik, server menolak: penumpangnya mungkin sudah duduk di bus dengan tiket yang tidak berlaku. */
+type Bentrok = { alasan: string; tiketId: string; nomorKursi: string | null };
+const ALASAN_BENTROK = new Set(["sudah_dipakai", "tiket_dibatalkan", "belum_dibayar", "perjalanan_dibatalkan", "qr_tidak_cocok"]);
+
+async function prosesCatatan(tx: Tx, aktor: Aktor, p: PerjalananSinkron, c: CatatanMasuk, sekarang: Date, bentrok: Bentrok[]): Promise<JawabanSinkron> {
   const tercatat = await jawabanTercatat(tx, c.idKlien, p.id);
   if (tercatat) return tercatat;
 
@@ -609,11 +627,13 @@ async function prosesCatatan(tx: Tx, aktor: Aktor, p: PerjalananSinkron, c: Cata
   const tolak = async (alasan: string, tiketId: string | null, status: JawabanSinkron["status"] = "ditolak"): Promise<JawabanSinkron> => {
     await tx.insert(pindai).values({ ...dasar, tiketId, hasil: "ditolak", alasan });
     const tampilkanOrang = alasan !== "tidak_dikenal" && alasan !== "salah_perjalanan";
-    return { idKlien: c.idKlien, status, alasan, pesan: PESAN_TOLAK[alasan] ?? null, penumpang: tampilkanOrang ? await orangDari(tx, tiketId) : null };
+    const orang = tampilkanOrang ? await orangDari(tx, tiketId) : null;
+    if (c.hasil === "naik" && tiketId && ALASAN_BENTROK.has(alasan)) bentrok.push({ alasan, tiketId, nomorKursi: orang?.nomorKursi ?? null });
+    return { idKlien: c.idKlien, status, alasan, pesan: PESAN_TOLAK[alasan] ?? null, penumpang: orang };
   };
 
-  const kolom = { id: tiket.id, perjalananId: tiket.perjalananId, status: tiket.status, statusNaik: tiket.statusNaik };
-  let t: { id: string; perjalananId: number; status: string; statusNaik: StatusNaik } | undefined;
+  const kolom = { id: tiket.id, perjalananId: tiket.perjalananId, status: tiket.status, statusNaik: tiket.statusNaik, tokenQr: tiket.tokenQr };
+  let t: { id: string; perjalananId: number; status: string; statusNaik: StatusNaik; tokenQr: string } | undefined;
   if (c.tiketId) {
     [t] = await tx.select(kolom).from(tiket).where(and(eq(tiket.id, c.tiketId), eq(tiket.perjalananId, p.id))).for("update");
   } else if (c.token && POLA_TOKEN.test(c.token)) {
@@ -623,7 +643,12 @@ async function prosesCatatan(tx: Tx, aktor: Aktor, p: PerjalananSinkron, c: Cata
   if (!t) return tolak("tidak_dikenal", null);
 
   if (p.status === "dibatalkan") return tolak("perjalanan_dibatalkan", t.id);
+  // Jam naik berasal dari jam ponsel, yang bisa salah atau diubah. Server hanya memercayainya
+  // selama kirimannya sendiri tiba tidak terlalu lama setelah jam pemindaian ditutup.
+  if (sekarang > tambahMenit(p.tibaPada, MENIT_TUTUP_SESUDAH + JAM_BATAS_SINKRON * 60)) return tolak("terlambat_sinkron", t.id);
   if (!dalamJendela(p, waktu)) return tolak("di_luar_jendela", t.id);
+  // Pindaian yang diterima ponsel harus membawa isi QR tiket itu sendiri.
+  if (c.cara === "qr" && c.hasil === "naik" && c.token !== t.tokenQr) return tolak("qr_tidak_cocok", t.id);
   if (t.status === "dibatalkan") return tolak("tiket_dibatalkan", t.id);
   if (t.status !== "terjual") return tolak("belum_dibayar", t.id);
 
@@ -668,9 +693,12 @@ export async function sinkronLuring(aktor: AktorMungkin, masukan: unknown, opsi:
 
   const jawaban: JawabanSinkron[] = [];
   // Berurutan menurut jam ponsel: "naik" lalu "batalkan tanda" harus berakhir sebagai belum naik.
+  const bentrok: Bentrok[] = [];
   for (const c of [...data.pindaian].sort((a, b) => a.waktu.localeCompare(b.waktu))) {
     try {
-      jawaban.push(await db.transaction((tx) => prosesCatatan(tx, aktor, p, c, sekarang)));
+      const temuan: Bentrok[] = [];
+      jawaban.push(await db.transaction((tx) => prosesCatatan(tx, aktor, p, c, sekarang, temuan)));
+      bentrok.push(...temuan);
     } catch (e) {
       // Dua kiriman yang sama tiba bersamaan: yang kalah membaca hasil yang menang.
       if (sebagaiGalatPg(e)?.code !== KODE_PG.unikDilanggar) throw e;
@@ -678,6 +706,15 @@ export async function sinkronLuring(aktor: AktorMungkin, masukan: unknown, opsi:
       if (!tercatat) throw e;
       jawaban.push(tercatat);
     }
+  }
+  // Kru melihat selisihnya di ponsel; admin perlu tahu juga, karena penumpangnya mungkin sudah di dalam bus.
+  for (const b of bentrok) {
+    await laporkan({
+      jenis: "pindai_luring_bentrok",
+      kunci: `${p.id}:${b.tiketId}`,
+      ringkasan: `Perjalanan #${p.id}: tiket kursi ${b.nomorKursi ?? "?"} diterima ponsel kru saat tanpa sinyal, tetapi server menolaknya (${LABEL_BENTROK[b.alasan] ?? b.alasan})`,
+      data: { perjalananId: p.id, tiketId: b.tiketId, alasan: b.alasan },
+    });
   }
   return { jawaban, paket: await buatPaket(aktor, data.perjalananId, sekarang) };
 }

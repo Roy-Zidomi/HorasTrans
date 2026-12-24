@@ -78,7 +78,7 @@ Selama pembangunan, setiap celah di PRD diisi dengan pilihan yang paling aman da
 | 48 | Pengingat dihitung dari jam berangkat di kota naik penumpang; dikirim lewat email dan WhatsApp; tidak bisa dimatikan penumpang | ☐ |
 | 49 | Pengingat yang terlambat masih dikirim sampai 12 jam (untuk pengingat 24 jam) dan 1 jam (untuk pengingat 3 jam) sebelum berangkat; sesudah itu dilewati | ☐ |
 | 50 | Tanpa sinyal, ponsel kru yang memutuskan boleh naik; server memeriksa ulang saat tersambung dan melaporkan selisihnya kepada kru. Dua ponsel tanpa sinyal bisa sama-sama mengizinkan tiket yang sama | ☐ |
-| 51 | Di ponsel kru tersimpan nama, kursi, dan kota naik turun, selama sehari setelah perjalanan selesai | ☐ |
+| 51 | Di ponsel kru tersimpan nama, kursi, dan kota naik turun, sampai 12 jam setelah bus tiba atau sampai kru keluar dari akunnya | ☐ |
 
 Butir lain (2, 4 sampai 16, 24 sampai 32, 36, 37, 43, 46, 52) juga belum dikonfirmasi, tetapi tidak menghalangi percontohan.
 

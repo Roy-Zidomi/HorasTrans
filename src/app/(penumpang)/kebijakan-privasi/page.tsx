@@ -79,7 +79,7 @@ export default function HalamanKebijakanPrivasi() {
         <p>
           Data pesanan dan pembayaran disimpan selama <IsianPo>masa simpan, sesuai kewajiban pembukuan dan pajak</IsianPo>. Setelah itu data dihapus atau dibuat tidak bisa dikaitkan lagi dengan Anda.
         </p>
-        <p>Daftar penumpang yang disimpan di ponsel kru untuk memindai tanpa sinyal terhapus sendiri sehari setelah perjalanan selesai.</p>
+        <p>Daftar penumpang yang disimpan di ponsel kru untuk memindai tanpa sinyal terhapus sendiri 12 jam setelah bus tiba di tujuan, atau lebih cepat bila kru keluar dari akunnya.</p>
       </Pasal>
 
       <Pasal nomor={8} judul="Cara kami menjaga data">

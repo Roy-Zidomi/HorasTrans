@@ -57,7 +57,11 @@ export type CatatanLuring = {
   /** Hanya untuk hasil ditolak. */
   alasan: AlasanLuring | null;
   tiketId: string | null;
-  /** Hanya untuk QR yang tidak ada di manifes tersimpan, supaya server bisa memeriksanya saat tersambung. */
+  /**
+   * Isi QR yang dipindai. Disertakan untuk pindaian yang diterima ponsel (bukti bahwa QR-nya
+   * memang dipindai, diperiksa server saat sinkron) dan untuk QR yang tidak ada di manifes
+   * tersimpan. Dibuang dari ponsel begitu pindaiannya terkirim.
+   */
   token: string | null;
   /** Jam ponsel saat memindai (ISO). */
   waktu: string;
@@ -169,7 +173,7 @@ export function putuskanPindai(paket: PaketLuring, keadaan: KeadaanLuring, masuk
     diterima: true,
     penumpang: orang,
     peringatan: orang.kursiAda ? null : `Kursi ${orang.nomorKursi} tidak ada di bus pengganti. Tempatkan penumpang di kursi kosong dan kabari admin.`,
-    catatan: { ...dasar, hasil: "naik", alasan: null, tiketId: orang.tiketId, token: null },
+    catatan: { ...dasar, hasil: "naik", alasan: null, tiketId: orang.tiketId, token: masukan.token },
   };
 }
 

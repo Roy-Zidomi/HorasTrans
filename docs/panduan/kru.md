@@ -52,7 +52,7 @@ Di jalan yang tidak ada sinyal, halaman **Pindai tanpa sinyal** tetap bekerja:
 
 **Sesi berakhir di jalan.** Pemindaian tetap jalan. Saat ada sinyal, tekan **Masuk lagi**; pindaian yang tersimpan tidak hilang.
 
-Yang tersimpan di ponsel hanya nama, kursi, dan kota naik dan turun. Data itu terhapus sendiri sehari setelah perjalanan selesai. Ponsel hilang? Kabari admin supaya akun Anda dinonaktifkan.
+Yang tersimpan di ponsel hanya nama, kursi, dan kota naik dan turun. Data itu terhapus sendiri 12 jam setelah bus tiba, dan juga saat Anda menekan **Keluar**, asalkan semua pindaian sudah terkirim. Ponsel hilang? Kabari admin supaya akun Anda dinonaktifkan.
 
 ## Bus diganti di tengah jalan
 

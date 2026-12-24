@@ -4,14 +4,15 @@ import { perluDilihat, type CatatanTersimpan, type JawabanSinkron, type PaketLur
  * Simpanan pindai tanpa sinyal di ponsel kru (IndexedDB): manifes ringkas per perjalanan dan
  * antrean pindaian yang belum terkirim. Hanya dipakai di peramban.
  *
- * Yang tersimpan: nama, kursi, kota naik dan turun, status naik, dan sidik token QR. Semuanya
- * dihapus sendiri sehari setelah jam pemindaian berakhir, asalkan tidak ada pindaian yang
- * belum terkirim.
+ * Yang tersimpan: nama, kursi, kota naik dan turun, status naik, dan sidik token QR. Ponsel
+ * tidak bisa menanyakan sesi ke server saat tanpa sinyal, jadi siapa pun yang memegang ponselnya
+ * bisa membaca simpanan ini. Karena itu umurnya dibuat sependek mungkin: dihapus begitu jam
+ * pemindaian berakhir (12 jam setelah bus tiba) dan saat kru keluar dari akunnya, asalkan tidak
+ * ada pindaian yang belum terkirim.
  */
 
 const NAMA = "horastrans-luring";
 const VERSI = 1;
-const SIMPAN_SESUDAH_TUTUP_MS = 24 * 60 * 60 * 1000;
 
 export type PaketTersimpan = PaketLuring & { /** Jam ponsel saat manifes disimpan (ISO). */ disimpanPada: string };
 
@@ -94,7 +95,8 @@ export async function terapkanSinkron(paket: PaketLuring, jawaban: readonly Jawa
   for (const j of jawaban) {
     const ada = (await tunggu(lemari.get(j.idKlien))) as CatatanTersimpan | undefined;
     if (!ada) continue;
-    const baru: CatatanTersimpan = { ...ada, terkirim: true, jawaban: j };
+    // Isi QR hanya dibutuhkan server; setelah terkirim tidak disimpan lagi di ponsel.
+    const baru: CatatanTersimpan = { ...ada, token: null, terkirim: true, jawaban: j };
     if (perluDilihat(baru)) lemari.put(baru);
     else lemari.delete(j.idKlien);
   }
@@ -118,11 +120,26 @@ export async function hapusPerjalanan(perjalananId: number): Promise<void> {
   await tuntas(tx);
 }
 
-/** Membuang manifes yang jam pemindaiannya sudah lewat sehari, kecuali masih ada pindaian yang belum terkirim. */
-export async function rapikan(sekarang: Date): Promise<void> {
+/**
+ * Membuang manifes yang jam pemindaiannya sudah berakhir, kecuali masih ada pindaian yang belum
+ * terkirim. Dengan `semua`, manifes yang jamnya masih berjalan ikut dibuang (kru keluar dari akun).
+ */
+export async function rapikan(sekarang: Date, opsi: { semua?: boolean } = {}): Promise<void> {
   for (const p of await daftarPaket()) {
-    if (sekarang.getTime() - new Date(p.pindaiSampai).getTime() < SIMPAN_SESUDAH_TUTUP_MS) continue;
+    if (!opsi.semua && sekarang.getTime() < new Date(p.pindaiSampai).getTime()) continue;
     if ((await bacaCatatan(p.perjalananId)).some((c) => !c.terkirim)) continue;
     await hapusPerjalanan(p.perjalananId);
+  }
+}
+
+/** Dipanggil saat staf keluar dari akunnya. Tidak pernah menggagalkan proses keluar. */
+export async function bersihkanSaatKeluar(): Promise<void> {
+  try {
+    if (typeof indexedDB === "undefined") return;
+    // Peramban yang tidak pernah dipakai memindai tidak perlu dibuatkan simpanan hanya untuk dikosongkan.
+    const ada = typeof indexedDB.databases === "function" ? (await indexedDB.databases()).some((b) => b.name === NAMA) : true;
+    if (ada) await rapikan(new Date(), { semua: true });
+  } catch {
+    // Simpanan yang tidak bisa dibuka akan dirapikan lagi saat halaman pindai dibuka.
   }
 }

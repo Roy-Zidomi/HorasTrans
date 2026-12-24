@@ -637,7 +637,7 @@ function LayarPerjalanan({
         <p className="text-sm text-tinta-kedua">
           {menunggu.length > 0
             ? "Manifes baru bisa dihapus setelah semua pindaian terkirim."
-            : "Di ponsel ini hanya tersimpan nama, kursi, dan kota naik dan turun. Manifes terhapus sendiri sehari setelah jam pemindaian berakhir."}
+            : "Di ponsel ini hanya tersimpan nama, kursi, dan kota naik dan turun. Manifes terhapus sendiri begitu jam pemindaian berakhir atau saat Anda keluar dari akun."}
         </p>
       </div>
     </>

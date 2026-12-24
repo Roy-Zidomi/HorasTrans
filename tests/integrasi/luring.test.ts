@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db/klien";
-import { pindai } from "@/db/skema";
+import { peringatan, perjalanan, pindai, tiket as tiketTabel } from "@/db/skema";
 import { GalatAkses, GalatValidasi } from "@/lib/galat";
 import { catatanTanda, hitungLokal, keadaanLokal, perluDilihat, putuskanPindai, sidikToken, type CatatanLuring, type PaketLuring } from "@/lib/luring";
 import { wibKeUtc } from "@/lib/waktu";
@@ -283,14 +283,14 @@ describe("O-06 pindai tanpa sinyal lalu sinkron", () => {
   it("O-06 jam ponsel yang mendahului server dipotong ke jam server, dan jam di luar jendela pindai ditolak", async () => {
     const p = await terbit(perjalananA, ["3A", "3B"]);
     const paket = await paketLuring(kruA, perjalananA, { sekarang: SAAT_UNDUH });
-    const kirim = (tiketId: string, waktu: Date) =>
-      sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: [{ idKlien: randomUUID(), cara: "qr", hasil: "naik", alasan: null, tiketId, token: null, waktu: waktu.toISOString() }] }, { sekarang: SAAT_SINKRON });
+    const kirim = (t: { id: string; tokenQr: string }, waktu: Date) =>
+      sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: [{ idKlien: randomUUID(), cara: "qr", hasil: "naik", alasan: null, tiketId: t.id, token: t.tokenQr, waktu: waktu.toISOString() }] }, { sekarang: SAAT_SINKRON });
 
     // Jam ponsel satu jam terlalu cepat.
-    expect((await kirim(p.tiket[0]!.id, menit(SAAT_SINKRON, 60))).jawaban[0]).toMatchObject({ status: "diterima" });
+    expect((await kirim(p.tiket[0]!, menit(SAAT_SINKRON, 60))).jawaban[0]).toMatchObject({ status: "diterima" });
     expect((await tiketDari(p.kode))[0]!.naikPada).toEqual(SAAT_SINKRON);
     // Jam ponsel dua hari yang lalu: di luar jendela, tidak dinaikkan.
-    const basi = await kirim(p.tiket[1]!.id, wibKeUtc(hari(3), "08:00"));
+    const basi = await kirim(p.tiket[1]!, wibKeUtc(hari(3), "08:00"));
     expect(basi.jawaban[0]).toMatchObject({ status: "ditolak", alasan: "di_luar_jendela" });
     expect((await tiketDari(p.kode))[1]!.statusNaik).toBe("belum");
 
@@ -315,14 +315,15 @@ describe("O-06 pindai tanpa sinyal lalu sinkron", () => {
 });
 
 describe("O-06 sinkron dijaga di server", () => {
-  const satu = (tiketId: string, tambahan: Record<string, unknown> = {}) => ({ idKlien: randomUUID(), cara: "qr", hasil: "naik", alasan: null, tiketId, token: null, waktu: SAAT_PINDAI.toISOString(), ...tambahan });
+  // Bentuk kiriman ponsel untuk QR yang diterimanya: nomor tiket beserta isi QR yang dipindai.
+  const satu = (t: { id: string; tokenQr: string }, tambahan: Record<string, unknown> = {}) => ({ idKlien: randomUUID(), cara: "qr", hasil: "naik", alasan: null, tiketId: t.id, token: t.tokenQr, waktu: SAAT_PINDAI.toISOString(), ...tambahan });
 
   it("O-06 kru hanya bisa mengirim pindaian untuk perjalanan yang ditugaskan, dan tiket perjalanan lain tidak ikut berubah", async () => {
     const diA = await terbit(perjalananA, ["3A"]);
     const diB = await terbit(perjalananB, ["3A"], ["Nama Rahasia"]);
     const sebelum = await potret();
     for (const [aktor, kode] of [[kruB, "DILARANG"], [admin, "DILARANG"], [null, "BELUM_MASUK"]] as const) {
-      const galat = await galatDari(() => sinkronLuring(aktor, { perjalananId: perjalananA, pindaian: [satu(diA.tiket[0]!.id)] }, { sekarang: SAAT_SINKRON }));
+      const galat = await galatDari(() => sinkronLuring(aktor, { perjalananId: perjalananA, pindaian: [satu(diA.tiket[0]!)] }, { sekarang: SAAT_SINKRON }));
       expect((galat as GalatAkses).kode).toBe(kode);
     }
     expect(await potret()).toEqual(sebelum);
@@ -330,7 +331,7 @@ describe("O-06 sinkron dijaga di server", () => {
     // Kru A menyelipkan tiket perjalanan B (lewat nomor tiket maupun token): tidak dinaikkan, tidak membocorkan nama.
     const hasil = await sinkronLuring(
       kruA,
-      { perjalananId: perjalananA, pindaian: [satu(diB.tiket[0]!.id), satu(diB.tiket[0]!.id, { hasil: "ditolak", alasan: "tidak_di_manifes", tiketId: null, token: diB.tiket[0]!.tokenQr, waktu: menit(SAAT_PINDAI, 1).toISOString() })] },
+      { perjalananId: perjalananA, pindaian: [satu(diB.tiket[0]!), satu(diB.tiket[0]!, { hasil: "ditolak", alasan: "tidak_di_manifes", tiketId: null, token: diB.tiket[0]!.tokenQr, waktu: menit(SAAT_PINDAI, 1).toISOString() })] },
       { sekarang: SAAT_SINKRON },
     );
     expect(hasil.jawaban.map((j) => [j.status, j.alasan, j.penumpang])).toEqual([
@@ -341,7 +342,7 @@ describe("O-06 sinkron dijaga di server", () => {
     expect((await tiketDari(diB.kode))[0]!.statusNaik).toBe("belum");
 
     // Nomor pindaian yang sudah dipakai perjalanan A tidak bisa dipakai membaca atau menimpa dari perjalanan B.
-    const milikA = satu(diA.tiket[0]!.id);
+    const milikA = satu(diA.tiket[0]!);
     await sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: [milikA] }, { sekarang: SAAT_SINKRON });
     const dariB = await sinkronLuring(kruB, { perjalananId: perjalananB, pindaian: [{ ...milikA, tiketId: diB.tiket[0]!.id, waktu: wibKeUtc(TANGGAL_B, "08:20").toISOString() }] }, { sekarang: wibKeUtc(TANGGAL_B, "09:00") });
     expect(dariB.jawaban[0]).toMatchObject({ status: "ditolak", alasan: "tidak_dikenal", penumpang: null });
@@ -354,20 +355,116 @@ describe("O-06 sinkron dijaga di server", () => {
     const salah: unknown[] = [
       [],
       "bukan daftar",
-      [satu(p.tiket[0]!.id, { idKlien: "bukan-uuid" })],
-      [satu(p.tiket[0]!.id, { waktu: "kemarin" })],
-      [satu(p.tiket[0]!.id, { hasil: "ditolak" })], // ditolak tanpa alasan
-      [satu(p.tiket[0]!.id, { alasan: "sudah_dipakai" })], // naik tetapi beralasan
-      [satu(p.tiket[0]!.id, { tiketId: null })], // naik tanpa tiket
-      [satu(p.tiket[0]!.id, { cara: "manual", hasil: "ditolak", alasan: "tidak_dikenal" })],
-      [satu(p.tiket[0]!.id, { hasil: "tidak_hadir" })], // QR tidak menghasilkan tidak hadir
-      [satu(p.tiket[0]!.id, { hasil: "terjual" })],
-      Array.from({ length: 101 }, () => satu(p.tiket[0]!.id)),
+      [satu(p.tiket[0]!, { idKlien: "bukan-uuid" })],
+      [satu(p.tiket[0]!, { waktu: "kemarin" })],
+      [satu(p.tiket[0]!, { hasil: "ditolak" })], // ditolak tanpa alasan
+      [satu(p.tiket[0]!, { alasan: "sudah_dipakai" })], // naik tetapi beralasan
+      [satu(p.tiket[0]!, { tiketId: null })], // naik tanpa tiket
+      [satu(p.tiket[0]!, { token: null })], // naik tanpa isi QR: hanya pengakuan ponsel
+      [satu(p.tiket[0]!, { token: "" })],
+      [satu(p.tiket[0]!, { cara: "manual", hasil: "ditolak", alasan: "tidak_dikenal" })],
+      [satu(p.tiket[0]!, { hasil: "tidak_hadir" })], // QR tidak menghasilkan tidak hadir
+      [satu(p.tiket[0]!, { hasil: "terjual" })],
+      Array.from({ length: 101 }, () => satu(p.tiket[0]!)),
     ];
     for (const pindaian of salah) {
       expect(await galatDari(() => sinkronLuring(kruA, { perjalananId: perjalananA, pindaian }, { sekarang: SAAT_SINKRON })), JSON.stringify(pindaian).slice(0, 80)).toBeInstanceOf(GalatValidasi);
     }
     expect(await potret()).toEqual(sebelum);
+  });
+
+  const peringatanBentrok = async () =>
+    (await db.select().from(peringatan).where(eq(peringatan.jenis, "pindai_luring_bentrok")).orderBy(asc(peringatan.id))).map((b) => ({ kunci: b.kunci, jumlah: b.jumlah, ringkasan: b.ringkasan }));
+
+  it("O-06 (audit temuan 11): pindaian yang diterima ponsel hanya dicatat bila isi QR-nya cocok dengan tiketnya", async () => {
+    const p = await terbit(perjalananA, ["3A", "3B"], ["Butet Sinaga", "Jonatan Purba"]);
+    await db.delete(peringatan);
+    // Ponsel yang diubah mengaku memindai kursi 3A dengan QR kursi 3B, atau dengan teks karangan.
+    const hasil = await sinkronLuring(
+      kruA,
+      { perjalananId: perjalananA, pindaian: [satu(p.tiket[0]!, { token: p.tiket[1]!.tokenQr }), satu(p.tiket[0]!, { token: "karangan-ponsel-0123456789", waktu: menit(SAAT_PINDAI, 1).toISOString() })] },
+      { sekarang: SAAT_SINKRON },
+    );
+    expect(hasil.jawaban.map((j) => [j.status, j.alasan])).toEqual([
+      ["ditolak", "qr_tidak_cocok"],
+      ["ditolak", "qr_tidak_cocok"],
+    ]);
+    expect((await tiketDari(p.kode)).map((t) => t.statusNaik)).toEqual(["belum", "belum"]);
+    // Admin diberi tahu, tanpa nama penumpang di peringatannya.
+    const catatan = await peringatanBentrok();
+    expect(catatan).toEqual([{ kunci: `${perjalananA}:${p.tiket[0]!.id}`, jumlah: 2, ringkasan: expect.stringContaining("kursi 3A") }]);
+    expect(JSON.stringify(catatan)).not.toMatch(/Butet|Sinaga/);
+
+    // Dengan QR yang benar pindaiannya diterima; penandaan tanpa QR tetap lewat jalan "manual" dan tercatat begitu.
+    const sah = await sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: [satu(p.tiket[0]!, { waktu: menit(SAAT_PINDAI, 2).toISOString() })] }, { sekarang: SAAT_SINKRON });
+    expect(sah.jawaban[0]).toMatchObject({ status: "diterima" });
+    expect((await tiketDari(p.kode))[0]!.statusNaik).toBe("naik");
+  });
+
+  it("O-06 (audit temuan 11): dua ponsel tanpa sinyal menerima QR yang sama; yang kedua ditolak saat sinkron dan admin diberi tahu sekali", async () => {
+    const p = await terbit(perjalananA, ["3A"], ["Butet Sinaga"]);
+    await tugaskan(kruB, perjalananA);
+    await db.delete(peringatan);
+    const hpA = ponsel(await paketLuring(kruA, perjalananA, { sekarang: SAAT_UNDUH }));
+    const hpB = ponsel(await paketLuring(kruB, perjalananA, { sekarang: SAAT_UNDUH }));
+    // Tiket yang sama (misalnya tangkapan layar yang dibagikan) diterima kedua ponsel.
+    expect((await hpA.pindai(p.tiket[0]!.tokenQr, SAAT_PINDAI)).diterima).toBe(true);
+    expect((await hpB.pindai(p.tiket[0]!.tokenQr, menit(SAAT_PINDAI, 3))).diterima).toBe(true);
+    // Isi QR ikut dalam antrean supaya server bisa memeriksanya.
+    expect(hpA.antrean[0]).toMatchObject({ cara: "qr", hasil: "naik", tiketId: p.tiket[0]!.id, token: p.tiket[0]!.tokenQr });
+
+    expect((await sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: hpA.antrean }, { sekarang: SAAT_SINKRON })).jawaban[0]).toMatchObject({ status: "diterima" });
+    expect(await peringatanBentrok()).toEqual([]);
+    const kedua = await sinkronLuring(kruB, { perjalananId: perjalananA, pindaian: hpB.antrean }, { sekarang: SAAT_SINKRON });
+    expect(kedua.jawaban[0]).toMatchObject({ status: "ditolak", alasan: "sudah_dipakai" });
+    // Kiriman yang terulang (sinyal putus saat menunggu jawaban) tidak menambah hitungan peringatan.
+    await sinkronLuring(kruB, { perjalananId: perjalananA, pindaian: hpB.antrean }, { sekarang: menit(SAAT_SINKRON, 1) });
+    const catatan = await peringatanBentrok();
+    expect(catatan).toEqual([{ kunci: `${perjalananA}:${p.tiket[0]!.id}`, jumlah: 1, ringkasan: expect.stringMatching(/kursi 3A.*sudah dipakai naik lewat pindaian lain/) }]);
+    expect(JSON.stringify(catatan)).not.toMatch(/Butet|Sinaga/);
+    // Tetap satu penumpang naik, pada jam pindaian yang pertama.
+    expect((await tiketDari(p.kode)).map((t) => [t.statusNaik, t.naikPada])).toEqual([["naik", SAAT_PINDAI]]);
+  });
+
+  it("O-06 (audit temuan 11): tiket yang dibatalkan setelah manifes disimpan tetap lolos di ponsel, lalu ditolak saat sinkron dan admin diberi tahu", async () => {
+    const p = await terbit(perjalananA, ["3A"]);
+    await db.delete(peringatan);
+    const hp = ponsel(await paketLuring(kruA, perjalananA, { sekarang: SAAT_UNDUH }));
+    await db.update(tiketTabel).set({ status: "dibatalkan" }).where(eq(tiketTabel.id, p.tiket[0]!.id));
+    expect((await hp.pindai(p.tiket[0]!.tokenQr, SAAT_PINDAI)).diterima).toBe(true);
+    const hasil = await sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: hp.antrean }, { sekarang: SAAT_SINKRON });
+    expect(hasil.jawaban[0]).toMatchObject({ status: "ditolak", alasan: "tiket_dibatalkan" });
+    expect(await peringatanBentrok()).toEqual([{ kunci: `${perjalananA}:${p.tiket[0]!.id}`, jumlah: 1, ringkasan: expect.stringContaining("tiket sudah dibatalkan") }]);
+    // Pindaian yang ditolak ponsel sendiri (QR asing) bukan bentrok dan tidak membunyikan peringatan.
+    await hp.pindai("bukan-token-tiket", menit(SAAT_PINDAI, 1));
+    await sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: hp.antrean.slice(1) }, { sekarang: SAAT_SINKRON });
+    expect(await peringatanBentrok()).toHaveLength(1);
+  });
+
+  it("O-06 (audit temuan 11): jam ponsel tidak dipercaya bila kirimannya baru tiba lebih dari 48 jam setelah jam pemindaian ditutup", async () => {
+    const p = await terbit(perjalananA, ["3A", "3B"]);
+    const [jalan] = await db.select({ tibaPada: perjalanan.tibaPada }).from(perjalanan).where(eq(perjalanan.id, perjalananA));
+    // Jam pemindaian ditutup 12 jam setelah bus tiba.
+    const tutup = menit(jalan!.tibaPada, 12 * 60);
+
+    // Ponsel yang baru mendapat sinyal keesokan harinya: masih diterima, dengan jam naik dari ponsel.
+    const esok = await sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: [satu(p.tiket[0]!)] }, { sekarang: menit(tutup, 48 * 60) });
+    expect(esok.jawaban[0]).toMatchObject({ status: "diterima" });
+    expect((await tiketDari(p.kode))[0]).toMatchObject({ statusNaik: "naik", naikPada: SAAT_PINDAI });
+
+    // Semenit lewat batas: jam ponsel yang mengaku "di dalam jendela" tidak cukup lagi.
+    const telat = await sinkronLuring(kruA, { perjalananId: perjalananA, pindaian: [satu(p.tiket[1]!), satu(p.tiket[1]!, { cara: "manual", token: null, waktu: menit(SAAT_PINDAI, 1).toISOString() })] }, { sekarang: menit(tutup, 48 * 60 + 1) });
+    expect(telat.jawaban.map((j) => [j.status, j.alasan])).toEqual([
+      ["ditolak", "terlambat_sinkron"],
+      ["ditolak", "terlambat_sinkron"],
+    ]);
+    expect(telat.jawaban[0]!.pesan).toMatch(/lebih dari 48 jam/);
+    expect((await tiketDari(p.kode))[1]!.statusNaik).toBe("belum");
+    // Tetap tercatat sebagai pindaian yang ditolak, dengan jam ponsel dan jam sampainya.
+    expect((await catatanServer(perjalananA)).slice(-2)).toEqual([
+      ["qr", "ditolak", "terlambat_sinkron"],
+      ["manual", "ditolak", "terlambat_sinkron"],
+    ]);
   });
 
   it("O-06 batasan basis data: nomor pindaian unik, dan jam sinkron hanya ada pada pindaian dari ponsel", async () => {
